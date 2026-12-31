@@ -144,8 +144,8 @@ export default class AccTasks extends View {
     this.state = { projects: {} };
     this.selectedProject = null;
     this.taskRole = "developer";
-    this.taskIdInput = InputState.new({ placeholder: "Task ID (mis. DA-001)" });
-    this.taskPromptInput = InputState.new({ placeholder: "Instruksi detail & acceptance criteria..." });
+    this.taskIdInput = InputState.new({ placeholder: "Task ID (cth: DA-001)" });
+    this.taskPromptInput = InputState.new({ placeholder: "Instruksi & acceptance criteria…" });
 
     if (checking()) return;
 
@@ -466,8 +466,28 @@ export default class AccTasks extends View {
                         )
                       )
                   )
-                  .child(div().bg(c.bg).border_1().border_color(c.borderStrong).child(Input.new(this.taskIdInput)))
-                  .child(div().bg(c.bg).border_1().border_color(c.borderStrong).child(Input.new(this.taskPromptInput)))
+                  .child(
+                    div()
+                      .h(30)
+                      .px(9)
+                      .flex()
+                      .items_center()
+                      .bg(c.bg)
+                      .border_1()
+                      .border_color(c.borderStrong)
+                      .child(Input.new(this.taskIdInput).h_full().text_size(11.5).text_color(c.fg))
+                  )
+                  .child(
+                    div()
+                      .h(30)
+                      .px(9)
+                      .flex()
+                      .items_center()
+                      .bg(c.bg)
+                      .border_1()
+                      .border_color(c.borderStrong)
+                      .child(Input.new(this.taskPromptInput).h_full().text_size(11.5).text_color(c.fg))
+                  )
                   .child(
                     h_flex()
                       .justify_end()
