@@ -106,6 +106,16 @@ try {
   assert.equal(parseAgyUsage("{bad json"), null);
   assert.equal(parseAgyUsage({ status: "ERROR" }), null);
 
+  // A project-lead sitting inside "Yuna / Yuna" must never be hijacked as master
+  const rNoHijack = reconcileState(cfg, {
+    master: { address: "t3r", status: "done", persistent: true },
+  }, [
+    { address: "t3r", name: "alpha-project-lead", state: "live", status: "done", where: "Yuna / Yuna" },
+  ], 4000);
+  assert.equal(rNoHijack.state.master.address, null);
+  assert.equal(rNoHijack.state.master.status, "stopped");
+  assert.equal(rNoHijack.state.projects.alpha.agents["project-lead"].address, "t3r");
+
   console.log("orch-engine tests: ok");
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

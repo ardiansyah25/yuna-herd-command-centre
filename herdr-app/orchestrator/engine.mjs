@@ -222,12 +222,26 @@ function snapshotSignature(terminals) {
     .join("|");
 }
 
+function isProjectRoleTerminal(terminal) {
+  const name = (terminal?.name ?? "").toLowerCase();
+  if (!name) return false;
+  return name.endsWith("-project-lead")
+    || name.endsWith("-lead")
+    || name.includes("-developer-")
+    || name.includes("-dev-")
+    || name.includes("-reviewer-")
+    || name.includes("-review-")
+    || name.includes("-tester-")
+    || name.includes("-test-");
+}
+
 function matchMasterTerminal(terminals, state) {
+  const isCandidate = (t) => t.state === "live" && !isPlainShell(t) && !isProjectRoleTerminal(t);
   const savedAddr = state.master?.address;
-  const byAddr = savedAddr && terminals.find((t) => t.address === savedAddr && t.state === "live" && !isPlainShell(t));
+  const byAddr = savedAddr && terminals.find((t) => isCandidate(t) && t.address === savedAddr);
   if (byAddr) return byAddr;
   return terminals.find((t) => {
-    if (t.state !== "live" || isPlainShell(t)) return false;
+    if (!isCandidate(t)) return false;
     if (t.name === "master-orchestrator" || t.name === "yuna" || t.title === "Master Orchestrator" || t.title === "Yuna") return true;
     const { tab } = whereParts(t);
     return tab?.toLowerCase() === "master orchestrator" || tab?.toLowerCase() === "yuna";
@@ -271,13 +285,20 @@ export function reconcileState(config, rawState, terminals, now = Date.now()) {
         message: `Global Master Orchestrator aktif (${masterTerm.address}, ${status})`,
       });
     }
-  } else if (state.master?.status && state.master.status !== "stopped") {
-    state.master = { ...state.master, status: "stopped" };
+  } else if (state.master?.status !== "stopped" || state.master?.address !== null) {
+    const prevAddr = state.master?.address ?? null;
+    state.master = {
+      address: null,
+      machine: null,
+      space_id: null,
+      persistent: true,
+      status: "stopped",
+    };
     changed = true;
     events.push({
       type: "master_stopped",
       role: "master",
-      agent: state.master.address ?? null,
+      agent: prevAddr,
       message: "Global Master Orchestrator tidak lagi aktif",
     });
   }

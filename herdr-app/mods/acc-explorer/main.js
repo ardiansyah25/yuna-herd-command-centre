@@ -335,13 +335,25 @@ export default class AccExplorer extends View {
   }
 
   globalMasterAgent() {
+    const isProjectRole = (name) => {
+      const n = (name ?? "").toLowerCase();
+      return n.endsWith("-project-lead")
+        || n.endsWith("-lead")
+        || n.includes("-developer-")
+        || n.includes("-dev-")
+        || n.includes("-reviewer-")
+        || n.includes("-review-")
+        || n.includes("-tester-")
+        || n.includes("-test-");
+    };
     const savedAddr = this.state.master?.address;
-    const byLive = savedAddr && agents().find((a) => a.address === savedAddr);
+    const byLive = savedAddr && agents().find((a) => a.address === savedAddr && !isProjectRole(a.name));
     if (byLive) return byLive;
     const term = terminals().find(
       (t) =>
         t.state === "live"
         && !isPlainShell(t)
+        && !isProjectRole(t.name)
         && ((savedAddr && t.address === savedAddr)
           || t.name === "master-orchestrator"
           || t.name === "yuna"
@@ -357,7 +369,7 @@ export default class AccExplorer extends View {
       };
     }
     return agents().find(
-      (a) => a.tab_name === "Master Orchestrator" || a.pane_name === "Master Orchestrator"
+      (a) => !isProjectRole(a.name) && (a.tab_name === "Master Orchestrator" || a.pane_name === "Master Orchestrator")
     ) ?? null;
   }
 
