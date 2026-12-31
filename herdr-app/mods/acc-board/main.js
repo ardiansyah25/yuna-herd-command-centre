@@ -340,28 +340,62 @@ export default class AccBoard extends View {
     return list;
   }
 
-  renderKpiTile(label, value, color, icon, c, onClick = null) {
-    return v_flex()
+  renderKpiTile(label, value, color, icon, c, opts = {}) {
+    const active = Boolean(opts.active);
+    const caption = opts.caption ?? "";
+    const onClick = opts.onClick ?? null;
+    const borderCol = active && opts.emphasizeBorder ? color : c.border;
+    const railCol = active ? color : c.borderStrong;
+
+    return h_flex()
       .flex_1()
       .bg(c.card)
       .border_2()
-      .border_color(c.border)
+      .border_color(borderCol)
       .when(Boolean(onClick), (el) =>
         el.cursor_pointer().hover((s) => s.bg(c.hover).border_color(color)).on_click(onClick)
       )
-      .child(div().w_full().h(4).bg(color))
+      .child(div().w(4).h_full().bg(railCol))
       .child(
         v_flex()
-          .p(10)
-          .gap(4)
+          .flex_1()
+          .min_w(0)
+          .px(10)
+          .py(9)
+          .gap(8)
           .child(
             h_flex()
+              .w_full()
               .items_center()
-              .gap(5)
-              .child(svg(icon).size(12).text_color(color))
-              .child(div().text_size(10).font_bold().text_color(c.dim).child(label))
+              .gap(7)
+              .child(
+                h_flex()
+                  .w(24)
+                  .h(24)
+                  .flex_none()
+                  .items_center()
+                  .justify_center()
+                  .bg(c.bg)
+                  .border_1()
+                  .border_color(active ? color : c.borderStrong)
+                  .child(svg(icon).size(13).text_color(active ? color : c.muted))
+              )
+              .child(div().flex_1().min_w(0).text_size(10.5).font_bold().text_color(c.muted).truncate().child(label))
+              .when(Boolean(onClick), (el) =>
+                el.child(div().text_size(11).font_bold().text_color(c.dim).child("↗"))
+              )
           )
-          .child(div().text_size(22).font_bold().text_color(color).child(`${value}`))
+          .child(
+            h_flex()
+              .w_full()
+              .items_end()
+              .justify_between()
+              .gap(6)
+              .child(div().text_size(26).font_bold().text_color(active ? color : c.fg).child(`${value}`))
+              .when(Boolean(caption), (el) =>
+                el.child(div().text_size(9.5).text_color(active ? color : c.dim).truncate().child(caption))
+              )
+          )
       );
   }
 
@@ -376,6 +410,7 @@ export default class AccBoard extends View {
     const completed = tasks.filter((t) => ["validated", "stopped"].includes(t.status));
     const pendingApprovals = this.state.approvals.filter((a) => a.status === "pending");
     const inboxCount = blockedAgents.length + pendingApprovals.length;
+    const issuesCount = this.issuesSummary.synced ? this.issuesSummary.total : "—";
 
     return v_flex()
       .w_full()
@@ -389,18 +424,20 @@ export default class AccBoard extends View {
               .w_full()
               .gap(6)
               .children([
-                this.renderKpiTile("ACTIVE", activeWorkers.length, c.working, "icons/agent.svg", c),
-                this.renderKpiTile(
-                  "INBOX",
-                  inboxCount,
-                  inboxCount ? c.blocked : c.muted,
-                  "mods/acc-explorer/icons/review.svg",
-                  c,
-                  () => {
+                this.renderKpiTile("ACTIVE", activeWorkers.length, c.working, "icons/agent.svg", c, {
+                  active: activeWorkers.length > 0,
+                  emphasizeBorder: true,
+                  caption: activeWorkers.length > 0 ? "sedang kerja" : "semua idle",
+                }),
+                this.renderKpiTile("INBOX", inboxCount, c.blocked, "mods/acc-explorer/icons/review.svg", c, {
+                  active: inboxCount > 0,
+                  emphasizeBorder: true,
+                  caption: inboxCount > 0 ? "perlu izin" : "aman",
+                  onClick: () => {
                     run("layout.select", { stack: "panel-body", child: "inbox" });
                     run("layout.show", { id: "panel" });
-                  }
-                ),
+                  },
+                }),
               ])
           )
           .child(
@@ -408,18 +445,18 @@ export default class AccBoard extends View {
               .w_full()
               .gap(6)
               .children([
-                this.renderKpiTile(
-                  "ISSUES",
-                  this.issuesSummary.synced ? this.issuesSummary.total : "—",
-                  this.issuesSummary.total > 0 ? c.done : c.muted,
-                  "mods/changes/changes.svg",
-                  c,
-                  () => {
+                this.renderKpiTile("ISSUES", issuesCount, c.done, "mods/changes/changes.svg", c, {
+                  active: this.issuesSummary.synced && this.issuesSummary.total > 0,
+                  caption: this.issuesSummary.synced ? "open issue" : "belum sync",
+                  onClick: () => {
                     run("layout.select", { stack: "panel-body", child: "issues" });
                     run("layout.show", { id: "panel" });
-                  }
-                ),
-                this.renderKpiTile("DONE", completed.length, c.done, "mods/acc-explorer/icons/lead.svg", c),
+                  },
+                }),
+                this.renderKpiTile("DONE", completed.length, c.accent, "mods/acc-explorer/icons/lead.svg", c, {
+                  active: completed.length > 0,
+                  caption: tasks.length > 0 ? `dari ${tasks.length} task` : "belum ada",
+                }),
               ])
           )
           .child(
@@ -434,28 +471,49 @@ export default class AccBoard extends View {
                 run("layout.select", { stack: "panel-body", child: "tasks" });
                 run("layout.show", { id: "panel" });
               })
-              .child(div().w(4).bg(c.idle))
+              .child(div().w(4).h_full().bg(tasks.length > 0 ? c.idle : c.borderStrong))
               .child(
                 h_flex()
                   .flex_1()
                   .px(10)
-                  .py(8)
-                  .gap(8)
+                  .py(9)
+                  .gap(9)
                   .items_center()
                   .child(
                     h_flex()
-                      .w(24)
-                      .h(24)
+                      .w(28)
+                      .h(28)
+                      .flex_none()
                       .items_center()
                       .justify_center()
                       .bg(c.bg)
                       .border_1()
-                      .border_color(c.idle)
-                      .text_color(c.idle)
-                      .child(svg("mods/acc-explorer/icons/dev.svg").size(13))
+                      .border_color(tasks.length > 0 ? c.idle : c.borderStrong)
+                      .child(svg("mods/acc-explorer/icons/dev.svg").size(14).text_color(tasks.length > 0 ? c.idle : c.muted))
                   )
-                  .child(div().flex_1().text_size(11).font_bold().text_color(c.muted).child("TOTAL TASK"))
-                  .child(div().text_size(20).font_bold().text_color(c.idle).child(`${tasks.length}`))
+                  .child(
+                    v_flex()
+                      .flex_1()
+                      .min_w(0)
+                      .gap(1)
+                      .child(div().text_size(11).font_bold().text_color(c.fg).child("TOTAL TASK"))
+                      .child(div().text_size(9.5).text_color(c.dim).truncate().child("pipeline semua project"))
+                  )
+                  .child(div().text_size(24).font_bold().text_color(tasks.length > 0 ? c.idle : c.fg).child(`${tasks.length}`))
+                  .child(
+                    div()
+                      .px(6)
+                      .h(20)
+                      .flex()
+                      .items_center()
+                      .bg(c.bg)
+                      .border_1()
+                      .border_color(c.borderStrong)
+                      .text_size(9)
+                      .font_bold()
+                      .text_color(c.muted)
+                      .child("TASKS ↗")
+                  )
               )
           )
       )
