@@ -53,6 +53,24 @@ function fmtTime(ts) {
   try { return new Date(ts).toTimeString().slice(0, 8); } catch { return "—"; }
 }
 
+function fmtResetIn(iso) {
+  if (!iso) return "";
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return "reset";
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ${mins % 60}m`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ${hrs % 24}h`;
+}
+
+function quotaColor(pct, c) {
+  if (pct >= 50) return c.accent;
+  if (pct >= 20) return c.idle;
+  return c.blocked;
+}
+
 function renderMiniStepper(status, c) {
   const idx = stageIndex(status);
   const stages = [
@@ -661,24 +679,84 @@ export default class AccBoard extends View {
               ]
           )
       )
-      .child(
-        h_flex()
-          .w_full()
-          .px(8)
-          .py(6)
-          .gap(6)
-          .items_center()
-          .bg(c.card)
-          .border_1()
-          .border_color(c.border)
-          .child(div().text_size(9).font_bold().text_color(c.dim).child("USAGE / QUOTA"))
-          .child(div().flex_1())
-          .child(
+      .child(this.renderUsageCard(c));
+  }
+
+  renderUsageCard(c) {
+    const usage = this.state.usage;
+    const groups = Array.isArray(usage?.groups) ? usage.groups : [];
+    const headerRight = usage?.fetched_at
+      ? div().text_size(9).text_color(c.dim).child(`AGY · ${fmtTime(usage.fetched_at)}`)
+      : null;
+
+    return v_flex()
+      .w_full()
+      .p(12)
+      .gap(8)
+      .bg(c.card)
+      .border_2()
+      .border_color(c.border)
+      .child(sectionHeader("MODEL QUOTA (ACCOUNT)", null, c, headerRight))
+      .children(
+        groups.length
+          ? groups.map((g) => {
+            const buckets = [...(g.buckets ?? [])].sort((a, b) =>
+              a.window === "5h" ? -1 : b.window === "5h" ? 1 : 0
+            );
+            return v_flex()
+              .w_full()
+              .p(8)
+              .gap(6)
+              .bg(c.bg)
+              .border_1()
+              .border_color(c.border)
+              .child(div().text_size(11).font_bold().text_color(c.fg).truncate().child(g.name ?? "Models"))
+              .children(
+                buckets.map((b) => {
+                  const pct = Math.max(0, Math.min(100, Number(b.remaining_pct) || 0));
+                  const col = quotaColor(pct, c);
+                  const reset = fmtResetIn(b.reset_time);
+                  return v_flex()
+                    .w_full()
+                    .gap(3)
+                    .child(
+                      h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(6)
+                        .child(div().w(38).text_size(9.5).font_bold().text_color(c.muted).child(b.label ?? "LIMIT"))
+                        .child(div().flex_1().text_size(9).text_color(c.dim).child(reset ? `reset ${reset}` : ""))
+                        .child(div().text_size(10.5).font_bold().text_color(col).child(`${pct}%`))
+                    )
+                    .child(
+                      h_flex()
+                        .w_full()
+                        .h(7)
+                        .gap(2)
+                        .children(
+                          Array.from({ length: 20 }, (_, i) => {
+                            const filled = pct > i * 5;
+                            return div()
+                              .flex_1()
+                              .h_full()
+                              .bg(filled ? col : c.offBg);
+                          })
+                        )
+                    );
+                })
+              );
+          })
+          : [
             div()
-              .text_size(10)
-              .text_color(this.state.usage ? c.fg : c.muted)
-              .child(this.state.usage ? JSON.stringify(this.state.usage) : "N/A · tidak disediakan runtime")
-          )
+              .px(8)
+              .py(6)
+              .bg(c.bg)
+              .border_1()
+              .border_color(c.border)
+              .text_size(10.5)
+              .text_color(c.muted)
+              .child("N/A · tidak disediakan runtime"),
+          ]
       );
   }
 

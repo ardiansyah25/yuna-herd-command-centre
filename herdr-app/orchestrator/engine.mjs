@@ -423,6 +423,56 @@ function spawnedAddress(res) {
   }
 }
 
+const USAGE_REFRESH_MS = 120000;
+
+export function parseAgyUsage(rawJson, fetchedAt = Date.now()) {
+  try {
+    const parsed = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
+    if (parsed?.status !== "SUCCESS") return null;
+    const rawGroups = parsed?.command?.data?.groups;
+    if (!Array.isArray(rawGroups) || rawGroups.length === 0) return null;
+    const groups = rawGroups
+      .map((g) => {
+        const buckets = (Array.isArray(g?.buckets) ? g.buckets : [])
+          .filter((b) => typeof b?.remaining_fraction === "number")
+          .map((b) => ({
+            id: b.id ?? "",
+            label: b.window === "5h" ? "5H" : b.window === "weekly" ? "WEEK" : (b.name ?? b.window ?? "LIMIT").toUpperCase(),
+            window: b.window ?? null,
+            remaining_pct: Math.max(0, Math.min(100, Math.round(b.remaining_fraction * 100))),
+            reset_time: b.reset_time ?? null,
+          }));
+        if (!buckets.length) return null;
+        return {
+          name: g.name ?? "Models",
+          buckets,
+        };
+      })
+      .filter(Boolean);
+    if (!groups.length) return null;
+    return {
+      provider: "antigravity",
+      fetched_at: fetchedAt,
+      groups,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function fetchAgyUsage(timeoutMs = 15000) {
+  try {
+    const stdout = execFileSync("agy", ["usage", "--json"], {
+      encoding: "utf8",
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return parseAgyUsage(stdout.trim());
+  } catch {
+    return null;
+  }
+}
+
 async function cmdReconcile() {
   const { config, state } = loadConfigAndState();
   const terminals = listLiveTerminals();
@@ -431,9 +481,15 @@ async function cmdReconcile() {
     return;
   }
   const result = reconcileState(config, state, terminals);
-  if (result.changed) saveState(result.state);
+  const usage = fetchAgyUsage();
+  let usageUpdated = false;
+  if (usage) {
+    result.state.usage = usage;
+    usageUpdated = true;
+  }
+  if (result.changed || usageUpdated) saveState(result.state);
   for (const ev of result.events) appendEvent(ev);
-  console.log(JSON.stringify({ ok: true, changed: result.changed, events: result.events.length, live: terminals.length }));
+  console.log(JSON.stringify({ ok: true, changed: result.changed, usageUpdated, events: result.events.length, live: terminals.length }));
 }
 
 const leadSpawnAttempts = new Map();
@@ -537,6 +593,8 @@ function cmdWatch(intervalMs = 5000) {
   saveState(initial.state);
   appendEvent({ type: "engine_started", message: `orch-engine started (pid ${process.pid}, interval ${intervalMs}ms)` });
 
+  let lastUsageFetchAt = 0;
+
   const tick = () => {
     const { config, state } = loadConfigAndState();
     const terminals = listLiveTerminals();
@@ -545,7 +603,17 @@ function cmdWatch(intervalMs = 5000) {
     state.engine.pid = process.pid;
     const result = reconcileState(config, state, terminals);
     const spawned = maybeAutoSpawnPersistentLeads(config, result.state, terminals);
-    if (result.changed || spawned) saveState(result.state);
+    let usageUpdated = false;
+    const now = Date.now();
+    if (now - lastUsageFetchAt >= USAGE_REFRESH_MS) {
+      lastUsageFetchAt = now;
+      const usage = fetchAgyUsage();
+      if (usage) {
+        result.state.usage = usage;
+        usageUpdated = true;
+      }
+    }
+    if (result.changed || spawned || usageUpdated) saveState(result.state);
     for (const ev of result.events) appendEvent(ev);
   };
 

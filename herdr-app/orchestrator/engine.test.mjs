@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   acquireLock,
   appendEvent,
+  parseAgyUsage,
   readEvents,
   reconcileState,
   releaseLock,
@@ -77,6 +78,33 @@ try {
   assert.equal(rWhere.state.master.status, "done");
   assert.equal(rWhere.state.projects.alpha.agents["project-lead"].address, "t2q");
   assert.equal(rWhere.state.projects.alpha.agents["project-lead"].status, "working");
+
+  // Parse real agy usage --json shape and reject malformed input
+  const parsedUsage = parseAgyUsage({
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.626, reset_time: "2027-01-06T02:21:35Z" },
+              { id: "gemini-5h", window: "5h", remaining_fraction: 0.922, reset_time: "2026-12-31T12:29:38Z" },
+            ],
+          },
+        ],
+      },
+    },
+  }, 9999);
+  assert.equal(parsedUsage.provider, "antigravity");
+  assert.equal(parsedUsage.fetched_at, 9999);
+  assert.equal(parsedUsage.groups[0].buckets[0].label, "WEEK");
+  assert.equal(parsedUsage.groups[0].buckets[0].remaining_pct, 63);
+  assert.equal(parsedUsage.groups[0].buckets[1].label, "5H");
+  assert.equal(parsedUsage.groups[0].buckets[1].remaining_pct, 92);
+  assert.equal(parseAgyUsage("{bad json"), null);
+  assert.equal(parseAgyUsage({ status: "ERROR" }), null);
 
   console.log("orch-engine tests: ok");
 } finally {
