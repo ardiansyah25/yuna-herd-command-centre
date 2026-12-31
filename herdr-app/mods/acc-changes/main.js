@@ -868,7 +868,7 @@ export default class Changes extends View {
           .children(this.projects.map(([id, proj]) =>
             pill(proj.label || id, this.pickedProject === id, (_e, cx) => { this.pickedProject = id; this.refresh(cx); cx.notify(); }))))
       )
-      .when(this.viewMode === "history" && !this.propFile, () => this.renderHistory())
+      .when(this.viewMode === "history" && !this.propFile, (el) => el.child(this.renderHistory()))
       .when(this.viewMode === "changes" || Boolean(this.propFile), (el) =>
         el
           .child(
