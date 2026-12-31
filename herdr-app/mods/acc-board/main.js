@@ -376,8 +376,6 @@ export default class AccBoard extends View {
     const completed = tasks.filter((t) => ["validated", "stopped"].includes(t.status));
     const pendingApprovals = this.state.approvals.filter((a) => a.status === "pending");
     const inboxCount = blockedAgents.length + pendingApprovals.length;
-    const projectEntries = Object.entries(this.config.projects ?? {});
-    const masterStatus = this.state.master?.status ?? "stopped";
 
     return v_flex()
       .w_full()
@@ -459,56 +457,6 @@ export default class AccBoard extends View {
                   .child(div().flex_1().text_size(11).font_bold().text_color(c.muted).child("TOTAL TASK"))
                   .child(div().text_size(20).font_bold().text_color(c.idle).child(`${tasks.length}`))
               )
-          )
-      )
-      .child(
-        v_flex()
-          .w_full()
-          .p(12)
-          .gap(8)
-          .bg(c.card)
-          .border_2()
-          .border_color(c.border)
-          .child(sectionHeader("HIERARCHY PULSE", projectEntries.length + 1, c))
-          .child(
-            h_flex()
-              .w_full()
-              .px(10)
-              .py(9)
-              .gap(8)
-              .items_center()
-              .bg(c.bg)
-              .border_1()
-              .border_color(c.border)
-              .child(roleIconTile("master", c))
-              .child(div().flex_1().text_size(12.5).font_bold().text_color(c.fg).child("Yuna · Project Coordinator"))
-              .child(statusBadge(masterStatus, c, true))
-          )
-          .children(
-            projectEntries.map(([id, proj]) => {
-              const ps = this.state.projects?.[id] ?? {};
-              const isOff = proj.enabled === false;
-              const liveRoles = PROJECT_ROLE_ORDER.filter((r) => {
-                const st = ps.agents?.[r]?.status;
-                return st && st !== "stopped";
-              }).length;
-              return h_flex()
-                .w_full()
-                .px(10)
-                .py(9)
-                .gap(8)
-                .items_center()
-                .bg(c.bg)
-                .border_1()
-                .border_color(c.border)
-                .child(roleIconTile("project-lead", c))
-                .child(div().flex_1().text_size(12.5).font_bold().text_color(isOff ? c.dim : c.fg).truncate().child(proj.label))
-                .child(
-                  isOff
-                    ? div().px(5).h(18).flex().items_center().bg(c.offBg).border_1().border_color(c.borderStrong).text_size(9).font_bold().text_color(c.muted).child("OFF")
-                    : div().text_size(11).font_bold().text_color(c.muted).child(`${liveRoles}/4`)
-                );
-            })
           )
       )
       .child(
