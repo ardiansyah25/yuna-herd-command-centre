@@ -18,7 +18,7 @@ Template & setup portabel **AI Command Center** (Dark Neo-Brutalism, Electric Li
    *(Tambahkan `-StartEngine` untuk langsung menjalankan `orch-engine`, atau `-Force` untuk menimpa `orchestration.json` / `issues.json` yang sudah ada.)*
 3. Sesuaikan folder project & `master.folder` di `%USERPROFILE%\.config\herdr-app\orchestration.json` (atau lewat UI **Config → `Browse...`**).
 4. *(Opsional)* Isi token read-only GitLab/GitHub di `%USERPROFILE%\.config\herdr-app\issues.json` (atau env var `GITLAB_TOKEN` / `GITHUB_TOKEN`).
-5. Buka **Herdr Desktop** → pilih layout **`AI Command Center`** (`Ctrl+Shift+L` atau `herdr-app do layout.switch --name ai-command-center`).
+5. Buka **Herdr Desktop** → pilih layout **`Yuna Command Center`** (`Ctrl+Shift+L` atau `herdr-app do layout.switch --name yuna-command-center`).
 
 ## Export Perubahan Terbaru dari Laptop Ini
 

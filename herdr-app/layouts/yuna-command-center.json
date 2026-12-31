@@ -1,6 +1,6 @@
-{
+﻿{
   "id": "root",
-  "title": "AI Command Center",
+  "title": "Yuna Command Center",
   "type": "row",
   "background": "#0B0B0F",
   "colors": {
@@ -165,3 +165,4 @@
     }
   ]
 }
+

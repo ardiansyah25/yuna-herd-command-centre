@@ -10,7 +10,7 @@ $mods = @("acc-explorer","acc-board","acc-inbox","acc-kanban","acc-tasks","acc-i
 
 New-Item -ItemType Directory -Force -Path "$repo\herdr-app\layouts", "$repo\herdr-app\mods", "$repo\herdr-app\orchestrator", "$repo\herdr-core\templates", "$repo\yuna-workspace" | Out-Null
 
-Copy-Item "$appHome\layouts\ai-command-center.json" "$repo\herdr-app\layouts\" -Force
+Copy-Item "$appHome\layouts\yuna-command-center.json" "$repo\herdr-app\layouts\" -Force
 
 foreach ($m in $mods) {
   if (Test-Path "$appHome\mods\$m") {

@@ -13,7 +13,7 @@ $yunaDir = Join-Path $env:USERPROFILE "yuna-workspace"
 New-Item -ItemType Directory -Force -Path "$appHome\layouts", "$appHome\mods", "$appHome\orchestrator", "$appHome\data", $coreTemplates, $coreTemplatesUnix, $yunaDir | Out-Null
 
 # Layout
-Copy-Item "$repo\herdr-app\layouts\ai-command-center.json" "$appHome\layouts\" -Force
+Copy-Item "$repo\herdr-app\layouts\yuna-command-center.json" "$appHome\layouts\" -Force
 
 # Mods
 Get-ChildItem "$repo\herdr-app\mods" -Directory | ForEach-Object {
@@ -45,4 +45,4 @@ if ($StartEngine) {
   hc run --bg --keep --outlive-parent --name orch-engine -- node "$appHome\orchestrator\engine.mjs" watch 5000
 }
 
-Write-Host "Install selesai! Switch ke layout: herdr-app do layout.switch --name ai-command-center" -ForegroundColor Green
+Write-Host "Install selesai! Switch ke layout: herdr-app do layout.switch --name yuna-command-center" -ForegroundColor Green
