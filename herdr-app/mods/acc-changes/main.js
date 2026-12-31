@@ -138,6 +138,8 @@ export default class Changes extends View {
     this.hasUpstream = false;
     this.viewMode = "changes";
     this.commits = [];
+    this.historyQuery = "";
+    this.historyTyping = false;
     this.selectedCommit = null;
     this.commitPreview = [];
     this.confirmDiscard = null;
@@ -156,6 +158,13 @@ export default class Changes extends View {
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    this.historyInput = InputState.new({ placeholder: "Cari commit (pesan / hash / author)…" });
+    this.historyInput.on("change", (_e, cx) => {
+      this.historyQuery = this.historyInput.value();
+      cx.notify();
+    });
+    this.historyInput.on("focus", (_e, cx) => { this.historyTyping = true; cx.notify(); });
+    this.historyInput.on("blur", (_e, cx) => { this.historyTyping = false; cx.notify(); });
     this.projects = [];
     this.pickedProject = props()?.project ?? null;
     this.propFolder = props()?.folder ?? null;
@@ -283,6 +292,8 @@ export default class Changes extends View {
       this.behind = 0;
       this.hasUpstream = false;
       this.commits = [];
+      this.historyQuery = "";
+      this.historyInput.set_value("");
       this.selectedCommit = null;
       this.commitPreview = [];
       this.confirmDiscard = null;
@@ -337,7 +348,7 @@ export default class Changes extends View {
         const [branchRes, abRes, logRes, scan] = await Promise.all([
           git(["branch", "--show-current"]),
           git(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]),
-          git(["log", "-n", "20", "--pretty=format:%h%x09%an%x09%cr%x09%s"]),
+          git(["log", "-n", "50", "--pretty=format:%h%x09%an%x09%cr%x09%s"]),
           repoStatus(root, on, request, cx, () => this.context === context),
         ]);
         if (!scan || !this.current(context)) return;
@@ -669,63 +680,127 @@ export default class Changes extends View {
   }
 
   renderHistory() {
+    const q = this.historyQuery.trim().toLowerCase();
+    const filtered = q
+      ? this.commits.filter((cm) =>
+        `${cm.hash} ${cm.author} ${cm.subject}`.toLowerCase().includes(q)
+      )
+      : this.commits;
+
     return v_flex()
       .flex_1()
       .min_h(0)
       .child(
-        v_flex()
-          .id("changes-history")
-          .flex_1()
-          .min_h(0)
-          .overflow_y_scroll()
+        h_flex()
+          .flex_none()
           .p(8)
           .gap(6)
-          .children(
-            this.commits.length
-              ? this.commits.map((cm) => {
-                const selected = this.selectedCommit === cm.hash;
-                return v_flex()
-                  .id(`commit-${cm.hash}`)
-                  .w_full()
-                  .p(9)
-                  .gap(5)
-                  .bg(selected ? "#23291A" : "#14141A")
-                  .border_1()
-                  .border_color(selected ? "#A3E635" : "#3F3F46")
-                  .hover((s) => s.border_color("#A3E635"))
-                  .cursor_pointer()
-                  .on_click((_e, cx) => this.pickCommit(cm.hash, cx))
-                  .child(
-                    h_flex()
-                      .w_full()
-                      .gap(7)
-                      .items_center()
-                      .child(div().px(5).h(18).flex().items_center().bg("#0B0B0F").border_1().border_color("#A3E635").text_size(9.5).font_bold().text_color("#A3E635").child(cm.hash))
-                      .child(div().flex_1().min_w(0).text_size(11.5).font_bold().text_color("#FAFAFA").truncate().child(cm.subject))
-                  )
-                  .child(
-                    h_flex()
-                      .gap(8)
-                      .child(div().text_size(9.5).text_color("#A1A1AA").child(cm.author))
-                      .child(div().text_size(9.5).text_color("#71717A").child(cm.time))
-                  )
-                  .when(selected && this.commitPreview.length > 0, (el) =>
-                    el.child(
-                      v_flex()
-                        .w_full()
-                        .p(7)
-                        .gap(2)
-                        .bg("#0B0B0F")
-                        .border_1()
-                        .border_color("#3F3F46")
-                        .children(this.commitPreview.slice(0, 40).map((line) =>
-                          div().text_size(10).text_color("#D4D4D8").truncate().child(line)
-                        ))
-                    )
-                  );
-              })
-              : [div().p(8).text_color("#71717A").text_size(11).child("Belum ada riwayat commit.")]
+          .items_center()
+          .bg("#0B0B0F")
+          .border_b(1)
+          .border_color("#3F3F46")
+          .child(
+            div()
+              .id("history-search")
+              .flex_1()
+              .min_w(0)
+              .h(28)
+              .px(8)
+              .flex()
+              .items_center()
+              .bg("#14141A")
+              .border_1()
+              .border_color(this.historyTyping ? "#A3E635" : "#3F3F46")
+              .cursor_text()
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .child(Input.new(this.historyInput).h_full().text_size(11.5).text_color("#FAFAFA"))
           )
+          .when(Boolean(q), (el) =>
+            el.child(
+              actionBtn("×", (_e, cx) => {
+                this.historyQuery = "";
+                this.historyInput.set_value("");
+                cx.notify();
+              }, { h: 28, px: 8, textSize: 12 })
+            )
+          )
+          .child(
+            div()
+              .px(6)
+              .h(28)
+              .flex()
+              .items_center()
+              .bg("#14141A")
+              .border_1()
+              .border_color("#3F3F46")
+              .text_size(9.5)
+              .font_bold()
+              .text_color("#A1A1AA")
+              .child(`${filtered.length}/${this.commits.length}`)
+          )
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_h(0)
+          .relative()
+          .child(
+            v_flex()
+              .id("changes-history")
+              .absolute()
+              .inset_0()
+              .overflow_y_scroll()
+              .p(8)
+              .gap(6)
+              .children(
+                filtered.length
+                  ? filtered.map((cm) => {
+                    const selected = this.selectedCommit === cm.hash;
+                    return v_flex()
+                      .id(`commit-${cm.hash}`)
+                      .w_full()
+                      .flex_none()
+                      .p(9)
+                      .gap(5)
+                      .bg(selected ? "#23291A" : "#14141A")
+                      .border_1()
+                      .border_color(selected ? "#A3E635" : "#3F3F46")
+                      .hover((s) => s.border_color("#A3E635"))
+                      .cursor_pointer()
+                      .on_click((_e, cx) => this.pickCommit(cm.hash, cx))
+                      .child(
+                        h_flex()
+                          .w_full()
+                          .gap(7)
+                          .items_center()
+                          .child(div().px(5).h(18).flex().items_center().bg("#0B0B0F").border_1().border_color("#A3E635").text_size(9.5).font_bold().text_color("#A3E635").child(cm.hash))
+                          .child(div().flex_1().min_w(0).text_size(11.5).font_bold().text_color("#FAFAFA").truncate().child(cm.subject))
+                      )
+                      .child(
+                        h_flex()
+                          .gap(8)
+                          .child(div().text_size(9.5).text_color("#A1A1AA").child(cm.author))
+                          .child(div().text_size(9.5).text_color("#71717A").child(cm.time))
+                      )
+                      .when(selected && this.commitPreview.length > 0, (el) =>
+                        el.child(
+                          v_flex()
+                            .w_full()
+                            .p(7)
+                            .gap(2)
+                            .bg("#0B0B0F")
+                            .border_1()
+                            .border_color("#3F3F46")
+                            .children(this.commitPreview.slice(0, 40).map((line) =>
+                              div().text_size(10).text_color("#D4D4D8").truncate().child(line)
+                            ))
+                        )
+                      );
+                  })
+                  : [div().p(8).text_color("#71717A").text_size(11).child(q ? `Tidak ada commit yang cocok dengan "${this.historyQuery}".` : "Belum ada riwayat commit.")]
+              )
+          )
+          .child(Scrollbar.vertical("changes-history").absolute().inset_0())
       );
   }
 
@@ -757,7 +832,7 @@ export default class Changes extends View {
       .when(!bare, el => el.rounded(0).bg("#0B0B0F").border_1().border_color("#3F3F46"))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
+        if (e.key === "escape" && (this.typing || this.historyTyping)) { this.typing = false; this.historyTyping = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
       .child(
         h_flex().h(42).flex_none().px(10).gap(6).items_center().bg("#0B0B0F").border_b(1).border_color("#3F3F46")
