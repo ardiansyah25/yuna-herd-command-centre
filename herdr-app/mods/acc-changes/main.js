@@ -19,7 +19,7 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
       if (!allowInactive && window()?.active === false) return null;
       const next = {};
       next.task = cx.spawn(async cx => {
-        await cx.sleep(25); // Let both listeners for a watch batch join before starting Git.
+        await cx.sleep(25);
         if (!allowInactive && window()?.active === false) return;
         next.started = Date.now();
         try {
@@ -37,10 +37,9 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
       scans.set(repo, next);
       scan = next;
     }
-    // Resume through our own host task, so another copy's close cannot cancel our follow-up work.
     while (current() && !scan.pollAt && !scan.task.is_done()) await cx.sleep(50);
     if (!current()) return null;
-    if (!scan.pollAt) continue; // The scanning copy closed or reloaded.
+    if (!scan.pollAt) continue;
     return scan;
   }
   return null;
@@ -52,14 +51,11 @@ function location() {
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
-const key = () => JSON.stringify(location());
-// Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
-// the folder watch would see it, and every refresh would start the next one.
+
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 const wideGlyph = /[\p{Ideographic}\p{Emoji_Presentation}\p{Extended_Pictographic}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]/gu;
 
-// Keep room for spacing marks and give wide glyphs at least two columns.
 function displayColumns(text) {
   let columns = text.length;
   for (const glyph of text.match(wideGlyph) ?? []) {
@@ -68,13 +64,9 @@ function displayColumns(text) {
   return columns;
 }
 
-// The diff was laid out for 11px text: 20px rows, 7px characters.
 const rowHeight = size => Math.ceil(size * 1.8), charWidth = size => size * 0.64;
-
-// Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
 
-// Numbers each diff line once, so a frame only draws the rows on screen.
 function diffRows(lines) {
   let old = 0, next = 0;
   return lines.map((line) => {
@@ -88,10 +80,74 @@ function diffRows(lines) {
   });
 }
 
+function parseNumstat(stdout) {
+  const map = {};
+  for (const entry of (stdout ?? "").split("\0")) {
+    const [a, d, ...parts] = entry.split("\t");
+    if (!parts.length) continue;
+    const p = parts.join("\t");
+    map[p] = { add: Number(a) || 0, del: Number(d) || 0, binary: a === "-" };
+  }
+  return map;
+}
+
+function statusBadgeMeta(status) {
+  if (status === "U") return { label: "CONF", bg: "#EF4444", fg: "#FFFFFF" };
+  if (status === "A") return { label: "NEW", bg: "#A3E635", fg: "#09090B" };
+  if (status === "D") return { label: "DEL", bg: "#EF4444", fg: "#FFFFFF" };
+  if (status === "R") return { label: "REN", bg: "#22D3EE", fg: "#09090B" };
+  return { label: "MOD", bg: "#FACC15", fg: "#09090B" };
+}
+
+function actionBtn(label, onClick, opts = {}) {
+  const disabled = Boolean(opts.disabled);
+  const accent = opts.danger ? "#EF4444" : opts.primary ? "#A3E635" : "#52525B";
+  const bg = disabled ? "#18181B" : opts.danger ? "#3B0D0D" : opts.primary ? "#A3E635" : "#14141A";
+  const fg = disabled ? "#52525B" : opts.danger ? "#FCA5A5" : opts.primary ? "#09090B" : "#FAFAFA";
+  return h_flex()
+    .h(opts.h ?? 22)
+    .px(opts.px ?? 7)
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .bg(bg)
+    .border_1()
+    .border_color(disabled ? "#27272A" : accent)
+    .text_size(opts.textSize ?? 9.5)
+    .font_bold()
+    .text_color(fg)
+    .when(!disabled, (el) =>
+      el.cursor_pointer()
+        .hover((s) => s.border_color(opts.danger ? "#EF4444" : "#A3E635").bg(opts.primary ? "#BEF264" : "#1F1F29"))
+        .on_click(onClick)
+    )
+    .child(label);
+}
+
 export default class Changes extends View {
   init(_props, cx) {
-    this.files = []; this.rows = []; this.longest = 0; this.gutterChars = 4; this.message = ""; this.handle = cx.focus_handle();
-    this.input = InputState.new({ placeholder: "Commit message" });
+    this.staged = [];
+    this.unstaged = [];
+    this.rows = [];
+    this.longest = 0;
+    this.gutterChars = 4;
+    this.message = "";
+    this.branch = "";
+    this.ahead = 0;
+    this.behind = 0;
+    this.hasUpstream = false;
+    this.viewMode = "changes";
+    this.commits = [];
+    this.selectedCommit = null;
+    this.commitPreview = [];
+    this.confirmDiscard = null;
+    this.open = null;
+    this.openArea = "unstaged";
+    this.note = null;
+    this.noteIsError = false;
+    this.busyAction = null;
+    this.handle = cx.focus_handle();
+    this.input = InputState.new({ placeholder: "Commit message…" });
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim());
       this.message = this.input.value();
@@ -104,11 +160,12 @@ export default class Changes extends View {
     this.pickedProject = props()?.project ?? null;
     this.propFolder = props()?.folder ?? null;
     this.propFile = props()?.file ?? null;
+    this.propArea = props()?.area ?? null;
     if (!checking()) {
       cx.spawn(async cx => {
         await this.loadProjects();
         this.refresh(cx);
-        if (this.propFile) this.pick(this.propFile, cx);
+        if (this.propFile) this.pick(this.propFile, this.propArea || "unstaged", cx);
         cx.notify();
       });
       cx.timer.every(500, cx => this.refreshIfDue(cx));
@@ -118,6 +175,10 @@ export default class Changes extends View {
       });
     }
     this.refresh(cx);
+  }
+
+  allFiles() {
+    return [...this.staged, ...this.unstaged];
   }
 
   async loadProjects() {
@@ -146,7 +207,7 @@ export default class Changes extends View {
     return location();
   }
 
-  openDiffInTab(filePath) {
+  openDiffInTab(filePath, area = "unstaged") {
     if (!filePath || !this.root) return;
     const base = filePath.split("/").pop() || filePath;
     run("tab.new", {
@@ -156,6 +217,7 @@ export default class Changes extends View {
         project: this.pickedProject,
         folder: this.root,
         file: filePath,
+        area,
       },
     });
   }
@@ -196,9 +258,13 @@ export default class Changes extends View {
     });
   }
 
-  // One visit to a folder: results from an earlier visit to the same folder are stale too.
   current(context) {
     return this.context === context && this.effectiveKey() === context.key;
+  }
+
+  setNote(text, isError = false) {
+    this.note = text;
+    this.noteIsError = isError;
   }
 
   refresh(cx, force = false) {
@@ -206,11 +272,30 @@ export default class Changes extends View {
     const visiting = next !== this.context?.key;
     if (visiting) {
       this.context?.watch?.pending?.cancel();
-      this.context = { key: next, on, dirtyAt: 0 }; this.root = null; this.files = []; this.open = null;
-      this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.closed = false; this.limited = false;
+      this.context = { key: next, on, dirtyAt: 0 };
+      this.root = null;
+      this.staged = [];
+      this.unstaged = [];
+      this.open = null;
+      this.openArea = "unstaged";
+      this.branch = "";
+      this.ahead = 0;
+      this.behind = 0;
+      this.hasUpstream = false;
+      this.commits = [];
+      this.selectedCommit = null;
+      this.commitPreview = [];
+      this.confirmDiscard = null;
+      this.setLines([]);
+      this.message = "";
+      this.input.set_value("");
+      this.error = null;
+      this.note = null;
+      this.noteIsError = false;
+      this.closed = false;
+      this.limited = false;
       this.loading = false;
     }
-    // A load left behind in another folder (a slow git, a read that never ends) must not hold this one.
     const context = this.context;
     const now = Date.now();
     if (!cwd) {
@@ -234,65 +319,135 @@ export default class Changes extends View {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (!this.current(context)) return;
-        if (top.code !== 0) { this.root = null; this.files = []; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
-        const root = top.stdout.trim(), git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
+        if (top.code !== 0) {
+          this.root = null;
+          this.staged = [];
+          this.unstaged = [];
+          this.branch = "";
+          this.commits = [];
+          this.setLines([]);
+          this.open = null;
+          this.error = "Not a git repository";
+          return;
+        }
+        const root = top.stdout.trim();
+        const git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
         this.watch(root, context, cx);
-        const scan = await repoStatus(root, on, request, cx, () => this.context === context);
+
+        const [branchRes, abRes, logRes, scan] = await Promise.all([
+          git(["branch", "--show-current"]),
+          git(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]),
+          git(["log", "-n", "20", "--pretty=format:%h%x09%an%x09%cr%x09%s"]),
+          repoStatus(root, on, request, cx, () => this.context === context),
+        ]);
         if (!scan || !this.current(context)) return;
+
+        const branch = branchRes.code === 0 ? branchRes.stdout.trim() : "";
+        let ahead = 0, behind = 0, hasUpstream = false;
+        if (abRes.code === 0) {
+          const parts = abRes.stdout.trim().split(/\s+/);
+          if (parts.length === 2) {
+            ahead = Number(parts[0]) || 0;
+            behind = Number(parts[1]) || 0;
+            hasUpstream = true;
+          }
+        }
+        const commits = logRes.code === 0 && logRes.stdout.trim()
+          ? logRes.stdout.trim().split(/\r?\n/).map((line) => {
+            const [hash, author, time, ...subjectParts] = line.split("\t");
+            return { hash, author, time, subject: subjectParts.join("\t") };
+          })
+          : [];
+
         const { status, started, pollAt, watchAt } = scan;
         context.lastStatus = started;
         context.pollAt = pollAt;
         context.watchAt = watchAt;
-        // A failed scan still answers the edit that asked for it: retrying at once would spin.
         if (context.dirtyAt <= started) context.dirtyAt = 0;
         if (scan.error) throw scan.error;
         if (status.code !== 0) throw new Error(status.stderr);
         if (request.urgent && request.after > started) context.catchUp = true;
-        const entries = status.stdout.split("\0").filter(Boolean), shown = entries.slice(0, 1000);
+
+        const entries = status.stdout.split("\0").filter(Boolean);
+        const shown = entries.slice(0, 1000);
         const tracked = shown.some(entry => !entry.startsWith("??"));
-        const hasHead = tracked && (await git(["rev-parse", "--verify", "HEAD"])).code === 0;
-        const stats = {};
-        const results = !tracked ? [] : hasHead ? [await git(["diff", "HEAD", "--numstat", "-z", "--no-renames"])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]), await git(["diff", "--numstat", "-z", "--no-renames"])];
-        for (const result of results) {
-          if (result.code !== 0) throw new Error(result.stderr);
-          for (const entry of result.stdout.split("\0")) {
-            const [a, d, ...parts] = entry.split("\t");
-            if (!parts.length) continue;
-            const path = parts.join("\t"), old = stats[path] ?? { add: 0, del: 0 };
-            stats[path] = { add: old.add + (Number(a) || 0), del: old.del + (Number(d) || 0), binary: a === "-" };
+        const hasHead = (await git(["rev-parse", "--verify", "HEAD"])).code === 0;
+
+        let stagedStats = {}, unstagedStats = {};
+        if (tracked) {
+          const [cachedRes, wtRes] = await Promise.all([
+            git(["diff", "--cached", "--numstat", "-z", "--no-renames"]),
+            git(["diff", "--numstat", "-z", "--no-renames"]),
+          ]);
+          if (cachedRes.code === 0) stagedStats = parseNumstat(cachedRes.stdout);
+          if (wtRes.code === 0) unstagedStats = parseNumstat(wtRes.stdout);
+        }
+
+        const staged = [], unstaged = [];
+        for (const entry of shown) {
+          const xy = entry.slice(0, 2);
+          const p = entry.slice(3);
+          const idx = xy[0];
+          const wt = xy[1];
+          const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
+          const fresh = xy === "??";
+
+          if (conflict) {
+            unstaged.push({ path: p, area: "unstaged", status: "U", fresh: false, ...(unstagedStats[p] ?? { add: 0, del: 0 }) });
+            continue;
+          }
+          if (idx !== " " && idx !== "?") {
+            staged.push({ path: p, area: "staged", status: idx === "C" ? "A" : idx, fresh: false, ...(stagedStats[p] ?? { add: 0, del: 0 }) });
+          }
+          if (fresh || wt !== " ") {
+            unstaged.push({ path: p, area: "unstaged", status: fresh ? "A" : wt, fresh, ...(unstagedStats[p] ?? { add: 0, del: 0 }) });
           }
         }
-        const files = [];
-        for (const entry of shown) {
-          const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
-          const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
-          const s = conflict ? "U" : xy.includes("D") ? "D" : fresh || xy.includes("A") ? "A" : "M";
-          const stat = stats[path] ?? { add: 0, del: 0 };
-          files.push({ path, status: s, fresh, ...stat });
-        }
+
         if (!this.current(context)) return;
-        this.root = root; this.on = on; this.hasHead = hasHead; this.files = files; this.limited = entries.length > 1000; this.error = null;
-        if (this.open && !files.some((f) => f.path === this.open)) { this.open = null; this.setLines([]); }
-        // The first file's diff shows until you pick another.
-        if (!this.open && !this.closed && files.length) this.open = files[0].path;
+        this.root = root;
+        this.on = on;
+        this.hasHead = hasHead;
+        this.branch = branch || "HEAD";
+        this.ahead = ahead;
+        this.behind = behind;
+        this.hasUpstream = hasUpstream;
+        this.commits = commits;
+        this.staged = staged;
+        this.unstaged = unstaged;
+        this.limited = entries.length > 1000;
+        this.error = null;
+
+        const all = this.allFiles();
+        if (this.open && !all.some((f) => f.path === this.open && f.area === this.openArea)) {
+          this.open = null;
+          this.setLines([]);
+        }
+        if (!this.open && !this.closed && all.length) {
+          this.open = all[0].path;
+          this.openArea = all[0].area;
+        }
         if (this.open) {
-          try { await this.load(this.open, context); }
+          try { await this.load(this.open, this.openArea, context); }
           catch { if (this.current(context)) this.setLines(["Cannot preview this diff (too large or unreadable)"]); }
         }
-      } catch (e) { if (this.current(context)) this.error = String(e); }
-      finally {
+      } catch (e) {
+        if (this.current(context)) this.error = String(e);
+      } finally {
         if (this.context === context) this.loading = false;
         cx.notify();
       }
     });
   }
 
-  async load(path, context) {
-    const file = this.files.find((f) => f.path === path), root = this.root, on = this.on;
+  async load(filePath, area, context) {
+    const list = area === "staged" ? this.staged : this.unstaged;
+    const file = list.find((f) => f.path === filePath);
+    const root = this.root, on = this.on;
     if (!file) return;
     let lines;
-    if (file.fresh || (!this.hasHead && file.status === "A")) {
-      const text = await readTextFile(`${root}/${path}`, { on }).catch(() => null);
+    if (file.fresh) {
+      const text = await readTextFile(`${root}/${filePath}`, { on }).catch(() => null);
       if (text === null) lines = ["Cannot preview this file (binary, too large, or unreadable)"];
       else if (text.includes("\0")) lines = ["Binary file · no text diff"];
       else {
@@ -300,12 +455,18 @@ export default class Changes extends View {
         lines = [`@@ -0,0 +1,${file.add} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 1500).map(l => `+${l}`)];
       }
     } else {
-      const r = await exec("git", [...READ, "diff", ...(this.hasHead ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+      const args = area === "staged"
+        ? ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath]
+        : ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath];
+      const r = await exec("git", [...READ, ...args], { cwd: root, on });
       if (r.code !== 0) throw new Error(r.stderr);
-      const all = r.stdout.replace(/\n$/, "").split("\n"), first = all.findIndex((l) => l.startsWith("@@"));
+      const all = r.stdout.replace(/\n$/, "").split("\n");
+      const first = all.findIndex((l) => l.startsWith("@@"));
       lines = first < 0 ? [file.binary ? "Binary file changed" : "No text diff available"] : all.slice(first);
     }
-    if (this.current(context) && this.open === path) this.setLines(lines.slice(0, 1500).map(line => line.length > 4000 ? line.slice(0, 4000) + "… (line truncated)" : line));
+    if (this.current(context) && this.open === filePath && this.openArea === area) {
+      this.setLines(lines.slice(0, 1500).map(line => line.length > 4000 ? line.slice(0, 4000) + "… (line truncated)" : line));
+    }
   }
 
   setLines(lines) {
@@ -314,38 +475,139 @@ export default class Changes extends View {
     this.gutterChars = Math.max(4, String(Math.max(0, ...this.rows.map(row => row.number ?? 0))).length);
   }
 
-  pick(path, cx) {
-    this.open = this.open === path ? null : path; this.setLines([]); this.note = null;
-    this.closed = !this.open;
-    const context = this.context;
-    if (this.open) cx.spawn(async (cx) => {
-      try { await this.load(path, context); }
-      catch (e) { if (this.current(context) && this.open === path) this.note = `Cannot preview this diff (too large or unreadable): ${e}`; }
-      cx.notify();
+  pick(filePath, area, cx) {
+    if (this.open === filePath && this.openArea === area) {
+      this.open = null;
+      this.setLines([]);
+      this.closed = true;
+    } else {
+      this.open = filePath;
+      this.openArea = area;
+      this.closed = false;
+      this.setLines([]);
+      const context = this.context;
+      cx.spawn(async (cx) => {
+        try { await this.load(filePath, area, context); }
+        catch (e) { if (this.current(context) && this.open === filePath) this.setNote(`Cannot preview diff: ${e}`, true); }
+        cx.notify();
+      });
+    }
+    this.confirmDiscard = null;
+    this.note = null;
+    cx.notify();
+  }
+
+  runGitAction(label, argsList, cx, onSuccessNote = null) {
+    if (!this.root || this.busy) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true;
+    this.busyAction = label;
+    this.note = null;
+    this.confirmDiscard = null;
+    cx.spawn(async (cx) => {
+      try {
+        for (const args of argsList) {
+          const r = await exec("git", args, { cwd: root, on });
+          if (r.code !== 0) throw new Error((r.stderr || r.stdout || `${label} gagal`).trim());
+        }
+        if (this.current(context) && onSuccessNote) this.setNote(onSuccessNote, false);
+      } catch (e) {
+        if (this.current(context)) this.setNote(`${label} gagal: ${e}`, true);
+      } finally {
+        this.busy = false;
+        this.busyAction = null;
+        this.refresh(cx, true);
+        cx.notify();
+      }
     });
     cx.notify();
   }
 
+  stageFile(filePath, cx) {
+    this.runGitAction("Stage", [["add", "--", filePath]], cx);
+  }
+
+  unstageFile(filePath, cx) {
+    const args = this.hasHead ? ["restore", "--staged", "--", filePath] : ["rm", "--cached", "--", filePath];
+    this.runGitAction("Unstage", [args], cx);
+  }
+
+  stageAll(cx) {
+    this.runGitAction("Stage All", [["add", "-A"]], cx);
+  }
+
+  unstageAll(cx) {
+    const args = this.hasHead ? ["restore", "--staged", "."] : ["rm", "--cached", "-r", "."];
+    this.runGitAction("Unstage All", [args], cx);
+  }
+
+  discardFile(file, cx) {
+    if (this.confirmDiscard !== file.path) {
+      this.confirmDiscard = file.path;
+      this.setNote(`Klik OK? sekali lagi untuk buang perubahan ${file.path}`, false);
+      cx.notify();
+      return;
+    }
+    const args = file.fresh
+      ? ["clean", "-fd", "--", file.path]
+      : ["checkout", "--", file.path];
+    this.runGitAction("Discard", [args], cx, `Perubahan dibuang: ${file.path}`);
+  }
+
   commit(cx) {
-    if (!this.message.trim() || !this.root || this.busy || this.loading || this.context?.key !== key()) return;
+    if (!this.message.trim() || !this.root || this.busy || this.loading || this.context?.key !== this.effectiveKey()) return;
     const root = this.root, on = this.on, context = this.context, message = this.message.trim();
-    this.busy = true; this.note = null;
+    const shouldStageAll = this.staged.length === 0;
+    const commands = shouldStageAll ? [["add", "-A"], ["commit", "-m", message]] : [["commit", "-m", message]];
+    this.busy = true;
+    this.busyAction = "Commit";
+    this.note = null;
     cx.spawn(async (cx) => {
       try {
-        for (const args of [["add", "-A"], ["commit", "-m", message]]) {
+        for (const args of commands) {
           const r = await exec("git", args, { cwd: root, on });
           if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
         }
-        if (this.current(context)) { this.message = ""; this.input.set_value(""); }
-      } catch (e) { if (this.current(context)) this.note = `Commit failed: ${e}`; }
-      finally { this.busy = false; this.refresh(cx, true); cx.notify(); }
+        if (this.current(context)) {
+          this.message = "";
+          this.input.set_value("");
+          this.setNote(shouldStageAll ? "Stage all & commit berhasil." : "Commit staged berhasil.", false);
+        }
+      } catch (e) {
+        if (this.current(context)) this.setNote(`Commit gagal: ${e}`, true);
+      } finally {
+        this.busy = false;
+        this.busyAction = null;
+        this.refresh(cx, true);
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  pickCommit(hash, cx) {
+    if (this.selectedCommit === hash) {
+      this.selectedCommit = null;
+      this.commitPreview = [];
+      cx.notify();
+      return;
+    }
+    this.selectedCommit = hash;
+    this.commitPreview = [];
+    const root = this.root, on = this.on, context = this.context;
+    cx.spawn(async (cx) => {
+      const r = await exec("git", [...READ, "show", "--stat", "--no-color", hash], { cwd: root, on });
+      if (this.current(context) && this.selectedCommit === hash) {
+        this.commitPreview = r.code === 0 ? r.stdout.replace(/\n$/, "").split("\n") : [r.stderr || "Gagal membaca commit"];
+      }
+      cx.notify();
     });
     cx.notify();
   }
 
   gutter(size) { return Math.ceil(this.gutterChars * charWidth(size)) + 2; }
 
-  diffRow({ kind, number, text }, t, size) {
+  diffRow({ kind, number, text }, size) {
     const height = rowHeight(size);
     if (kind === "@") {
       return h_flex().w_full().px(10).h(height).flex_none().items_center().truncate()
@@ -365,11 +627,121 @@ export default class Changes extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(textCol).child(text));
   }
 
+  renderFileRow(f) {
+    const parts = f.path.split("/"), name = parts.pop();
+    const st = statusBadgeMeta(f.status);
+    const isOpen = this.open === f.path && this.openArea === f.area;
+    const isConfirming = f.area === "unstaged" && this.confirmDiscard === f.path;
+    return h_flex()
+      .id(`change-${f.area}-${f.path}`)
+      .h(32)
+      .flex_none()
+      .px(8)
+      .gap(6)
+      .items_center()
+      .cursor_pointer()
+      .bg(isOpen ? "#23291A" : "#14141A")
+      .border_1()
+      .border_color(isOpen ? "#A3E635" : "#3F3F46")
+      .hover((s) => s.bg("#1F1F29").border_color(st.bg))
+      .on_click((_e, cx) => this.pick(f.path, f.area, cx))
+      .child(h_flex().w(36).h(18).flex_none().items_center().justify_center().bg(st.bg).border_1().border_color("#09090B").text_size(8.5).font_bold().text_color(st.fg).child(st.label))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .child(div().text_color("#71717A").text_size(11).truncate().child(parts.length ? parts.join("/") + "/" : ""))
+          .child(div().max_w(260).min_w(0).font_bold().text_size(11.5).text_color("#FAFAFA").truncate().child(name))
+      )
+      .when(f.add > 0, (e) => e.child(div().px(4).h(18).flex().items_center().bg("#1A2E05").border_1().border_color("#A3E635").text_size(9).font_bold().text_color("#A3E635").child(`+${f.add}`)))
+      .when(f.del > 0, (e) => e.child(div().px(4).h(18).flex().items_center().bg("#3B0D0D").border_1().border_color("#EF4444").text_size(9).font_bold().text_color("#FCA5A5").child(`−${f.del}`)))
+      .when(!this.propFile && f.area === "staged", (e) =>
+        e.child(actionBtn("−", (_e, cx) => { cx?.stop_propagation?.(); this.unstageFile(f.path, cx); }, { h: 18, px: 5, textSize: 10, disabled: this.busy }))
+      )
+      .when(!this.propFile && f.area === "unstaged", (e) =>
+        e
+          .child(actionBtn(isConfirming ? "OK?" : "↺", (_e, cx) => { cx?.stop_propagation?.(); this.discardFile(f, cx); }, { h: 18, px: 5, textSize: 9, danger: true, disabled: this.busy }))
+          .child(actionBtn("+", (_e, cx) => { cx?.stop_propagation?.(); this.stageFile(f.path, cx); }, { h: 18, px: 5, textSize: 10, primary: true, disabled: this.busy }))
+      )
+      .when(!this.propFile, (e) =>
+        e.child(actionBtn("TAB", (_e, cx) => { cx?.stop_propagation?.(); this.openDiffInTab(f.path, f.area); }, { h: 18, px: 5, textSize: 8.5 }))
+      );
+  }
+
+  renderHistory() {
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .child(
+        v_flex()
+          .id("changes-history")
+          .flex_1()
+          .min_h(0)
+          .overflow_y_scroll()
+          .p(8)
+          .gap(6)
+          .children(
+            this.commits.length
+              ? this.commits.map((cm) => {
+                const selected = this.selectedCommit === cm.hash;
+                return v_flex()
+                  .id(`commit-${cm.hash}`)
+                  .w_full()
+                  .p(9)
+                  .gap(5)
+                  .bg(selected ? "#23291A" : "#14141A")
+                  .border_1()
+                  .border_color(selected ? "#A3E635" : "#3F3F46")
+                  .hover((s) => s.border_color("#A3E635"))
+                  .cursor_pointer()
+                  .on_click((_e, cx) => this.pickCommit(cm.hash, cx))
+                  .child(
+                    h_flex()
+                      .w_full()
+                      .gap(7)
+                      .items_center()
+                      .child(div().px(5).h(18).flex().items_center().bg("#0B0B0F").border_1().border_color("#A3E635").text_size(9.5).font_bold().text_color("#A3E635").child(cm.hash))
+                      .child(div().flex_1().min_w(0).text_size(11.5).font_bold().text_color("#FAFAFA").truncate().child(cm.subject))
+                  )
+                  .child(
+                    h_flex()
+                      .gap(8)
+                      .child(div().text_size(9.5).text_color("#A1A1AA").child(cm.author))
+                      .child(div().text_size(9.5).text_color("#71717A").child(cm.time))
+                  )
+                  .when(selected && this.commitPreview.length > 0, (el) =>
+                    el.child(
+                      v_flex()
+                        .w_full()
+                        .p(7)
+                        .gap(2)
+                        .bg("#0B0B0F")
+                        .border_1()
+                        .border_color("#3F3F46")
+                        .children(this.commitPreview.slice(0, 40).map((line) =>
+                          div().text_size(10).text_color("#D4D4D8").truncate().child(line)
+                        ))
+                    )
+                  );
+              })
+              : [div().p(8).text_color("#71717A").text_size(11).child("Belum ada riwayat commit.")]
+          )
+      );
+  }
+
   render(cx) {
     if (this.effectiveKey() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
-    const t = theme(), size = settings().font_size, add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
-    const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
+    const t = theme(), size = settings().font_size;
+    const all = this.allFiles();
+    const add = all.reduce((n, f) => n + f.add, 0);
+    const del = all.reduce((n, f) => n + f.del, 0);
+    const commitEnabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading && all.length > 0);
+    const commitLabel = this.busyAction === "Commit"
+      ? "COMMIT…"
+      : this.staged.length > 0
+        ? `COMMIT (${this.staged.length})`
+        : "STAGE & COMMIT";
     const bare = props()?.bare === true;
     const pill = (label, active, onClick) =>
       h_flex().h(22).px(7).items_center().cursor_pointer()
@@ -380,55 +752,105 @@ export default class Changes extends View {
         .hover(s => s.border_color("#A3E635"))
         .on_click(onClick)
         .child(label.toUpperCase());
+
     return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .when(!bare, el => el.rounded(0).bg("#0B0B0F").border_1().border_color("#3F3F46"))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
-      .child(h_flex().h(42).flex_none().px(10).gap(8).items_center().bg("#0B0B0F").border_b(1).border_color("#3F3F46")
-        .child(div().w(7).h(7).bg("#A3E635"))
-        .child(div().font_bold().text_size(12).child("CHANGES"))
-        .child(div().px(5).py(1).bg("#14141A").border_1().border_color("#3F3F46").text_size(9.5).font_bold().text_color(t.muted).child(`${this.files.length} FILES`))
-        .child(div().flex_1()).child(div().text_size(11).font_bold().text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).font_bold().text_color(t.ansi1).child(`−${del}`))
-        .when(Boolean(this.open) && !this.propFile, (e) =>
-          e.child(h_flex().h(22).px(7).items_center().cursor_pointer().bg("#A3E635").border_1().border_color("#A3E635").text_size(9.5).font_bold().text_color("#09090B").on_click(() => this.openDiffInTab(this.open)).child("OPEN TAB"))))
-        .when(this.projects.length > 0 && !this.propFile, el =>
-        el.child(h_flex().w_full().px(8).py(6).gap(4).flex_wrap().bg("#0B0B0F").border_b(1).border_color("#3F3F46")
+      .child(
+        h_flex().h(42).flex_none().px(10).gap(6).items_center().bg("#0B0B0F").border_b(1).border_color("#3F3F46")
+          .child(div().w(7).h(7).bg("#A3E635"))
+          .child(div().font_bold().text_size(12).child("CHANGES"))
+          .when(Boolean(this.branch), (e) =>
+            e.child(div().px(6).h(19).flex().items_center().bg("#14141A").border_1().border_color("#22D3EE").text_size(9.5).font_bold().text_color("#22D3EE").child(this.branch))
+          )
+          .when(this.hasUpstream && (this.ahead > 0 || this.behind > 0), (e) =>
+            e.child(div().px(5).h(19).flex().items_center().bg("#14141A").border_1().border_color("#FACC15").text_size(9.5).font_bold().text_color("#FACC15").child(`↑${this.ahead} ↓${this.behind}`))
+          )
+          .child(div().flex_1())
+          .child(div().text_size(10.5).font_bold().text_color("#A3E635").child(`+${add}`))
+          .child(div().text_size(10.5).font_bold().text_color("#F87171").child(`−${del}`))
+          .when(Boolean(this.open) && !this.propFile && this.viewMode === "changes", (e) =>
+            e.child(actionBtn("OPEN TAB", () => this.openDiffInTab(this.open, this.openArea), { primary: true }))
+          )
+      )
+      .when(!this.propFile && Boolean(this.root), (el) =>
+        el.child(
+          h_flex().w_full().px(8).py(5).gap(5).items_center().bg("#14141A").border_b(1).border_color("#3F3F46")
+            .child(pill("Changes", this.viewMode === "changes", (_e, cx) => { this.viewMode = "changes"; cx.notify(); }))
+            .child(pill(`History (${this.commits.length})`, this.viewMode === "history", (_e, cx) => { this.viewMode = "history"; cx.notify(); }))
+            .child(div().flex_1())
+            .child(actionBtn(this.busyAction === "Fetch" ? "…" : "FETCH", (_e, cx) => this.runGitAction("Fetch", [["fetch"]], cx, "Fetch selesai."), { disabled: this.busy }))
+            .child(actionBtn(this.busyAction === "Pull" ? "…" : "PULL", (_e, cx) => this.runGitAction("Pull", [["pull"]], cx, "Pull selesai."), { disabled: this.busy }))
+            .child(actionBtn(this.busyAction === "Push" ? "…" : "PUSH", (_e, cx) => this.runGitAction("Push", [["push"]], cx, "Push selesai."), { primary: this.ahead > 0, disabled: this.busy }))
+        )
+      )
+      .when(this.projects.length > 0 && !this.propFile, el =>
+        el.child(h_flex().w_full().px(8).py(5).gap(4).flex_wrap().bg("#0B0B0F").border_b(1).border_color("#3F3F46")
           .child(pill("Focus", this.pickedProject === null, (_e, cx) => { this.pickedProject = null; this.refresh(cx); cx.notify(); }))
           .children(this.projects.map(([id, proj]) =>
-            pill(proj.label || id, this.pickedProject === id, (_e, cx) => { this.pickedProject = id; this.refresh(cx); cx.notify(); })))))
-      // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
-      .child(div().flex_1().min_h(44).max_h(this.files.length * 36 + 16).relative().border_b(1).border_color("#3F3F46")
-        .child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(8).gap(5).children(this.files.map((f) => {
-        const parts = f.path.split("/"), name = parts.pop();
-        const st = f.status === "A" ? { label: "NEW", bg: "#A3E635", fg: "#09090B" }
-          : f.status === "D" ? { label: "DEL", bg: "#EF4444", fg: "#FFFFFF" }
-          : f.status === "U" || f.status === "?" ? { label: "NEW", bg: "#A3E635", fg: "#09090B" }
-          : f.status === "R" ? { label: "REN", bg: "#22D3EE", fg: "#09090B" }
-          : { label: "MOD", bg: "#FACC15", fg: "#09090B" };
-        return h_flex().id(`change-${f.path}`).h(32).flex_none().px(8).gap(8).items_center().cursor_pointer()
-          .bg(this.open === f.path ? "#23291A" : "#14141A")
-          .border_1().border_color(this.open === f.path ? "#A3E635" : "#3F3F46")
-          .hover((s) => s.bg("#1F1F29").border_color(st.bg))
-          .on_click((_e, cx) => this.pick(f.path, cx))
-          .child(h_flex().w(34).h(18).flex_none().items_center().justify_center().bg(st.bg).border_1().border_color("#09090B").text_size(9).font_bold().text_color(st.fg).child(st.label))
-          .child(h_flex().flex_1().min_w(0).child(div().text_color("#71717A").text_size(11).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).font_bold().text_size(11.5).text_color("#FAFAFA").truncate().child(name)))
-          .when(f.add > 0, (e) => e.child(div().px(5).h(18).flex().items_center().bg("#1A2E05").border_1().border_color("#A3E635").text_size(9.5).font_bold().text_color("#A3E635").child(`+${f.add}`)))
-          .when(f.del > 0, (e) => e.child(div().px(5).h(18).flex().items_center().bg("#3B0D0D").border_1().border_color("#EF4444").text_size(9.5).font_bold().text_color("#FCA5A5").child(`−${f.del}`)))
-          .when(!this.propFile, (e) => e.child(h_flex().px(5).h(18).flex_none().items_center().cursor_pointer().bg("#14141A").border_1().border_color("#52525B").text_size(9).font_bold().text_color("#FAFAFA").hover((s) => s.border_color("#A3E635").text_color("#A3E635")).on_click((_e, cx) => { cx?.stop_propagation?.(); this.openDiffInTab(f.path); }).child("TAB")));
-      })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
-        .child(Scrollbar.vertical("changes-list").absolute().inset_0()))
-      .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
-      .child(div().flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(size)
-        .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
-          .child(div().w_full().min_w(Math.max(300, this.longest * charWidth(size) + this.gutter(size) + 20)).h_full().child(v_virtual_list("changes-diff", this.rows.length, rowHeight(size), (i) => String(i),
-            (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, size))).size_full())))
-        .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
-        .when(!this.open && this.files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_size(11).text_color(t.dim).child("Select a file to view its changes"))))
-      .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
-      .child(h_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.border)
-        .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
-        .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit")));
+            pill(proj.label || id, this.pickedProject === id, (_e, cx) => { this.pickedProject = id; this.refresh(cx); cx.notify(); }))))
+      )
+      .when(this.viewMode === "history" && !this.propFile, () => this.renderHistory())
+      .when(this.viewMode === "changes" || Boolean(this.propFile), (el) =>
+        el
+          .child(
+            div().flex_1().min_h(56).max_h(Math.max(90, (this.staged.length + this.unstaged.length) * 36 + 68)).relative().border_b(1).border_color("#3F3F46")
+              .child(
+                v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(8).gap(5)
+                  .when(this.staged.length > 0, (list) =>
+                    list
+                      .child(
+                        h_flex().w_full().items_center().gap(6).px(2)
+                          .child(div().flex_1().text_size(9.5).font_bold().text_color("#A3E635").child(`STAGED (${this.staged.length})`))
+                          .when(!this.propFile, (g) => g.child(actionBtn("UNSTAGE ALL", (_e, cx) => this.unstageAll(cx), { h: 18, px: 6, textSize: 8.5, disabled: this.busy })))
+                      )
+                      .children(this.staged.map((f) => this.renderFileRow(f)))
+                  )
+                  .when(this.unstaged.length > 0, (list) =>
+                    list
+                      .child(
+                        h_flex().w_full().items_center().gap(6).px(2).when(this.staged.length > 0, (h) => h.pt(6))
+                          .child(div().flex_1().text_size(9.5).font_bold().text_color("#FACC15").child(`CHANGES (${this.unstaged.length})`))
+                          .when(!this.propFile, (g) => g.child(actionBtn("STAGE ALL", (_e, cx) => this.stageAll(cx), { h: 18, px: 6, textSize: 8.5, primary: true, disabled: this.busy })))
+                      )
+                      .children(this.unstaged.map((f) => this.renderFileRow(f)))
+                  )
+                  .when(!all.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"))))
+              )
+              .child(Scrollbar.vertical("changes-list").absolute().inset_0())
+          )
+          .when(this.limited, e => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
+          .child(
+            div().flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(size)
+              .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
+                .child(div().w_full().min_w(Math.max(300, this.longest * charWidth(size) + this.gutter(size) + 20)).h_full().child(v_virtual_list("changes-diff", this.rows.length, rowHeight(size), (i) => String(i),
+                  (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, size))).size_full())))
+              .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
+              .when(!this.open && all.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_size(11).text_color(t.dim).child("Select a file to view its changes")))
+          )
+      )
+      .when(Boolean(this.note), (e) =>
+        e.child(
+          div().px(10).py(5).bg(this.noteIsError ? "#3B0D0D" : "#1A2E05")
+            .border_t(1).border_color(this.noteIsError ? "#EF4444" : "#A3E635")
+            .text_size(10.5).text_color(this.noteIsError ? "#FCA5A5" : "#A3E635")
+            .child(this.note)
+        )
+      )
+      .when(!this.propFile && this.viewMode === "changes", (el) =>
+        el.child(
+          h_flex().flex_none().p(8).gap(6).bg("#0B0B0F").border_t(1).border_color("#3F3F46")
+            .child(
+              div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center()
+                .bg("#14141A").border_2().border_color(this.typing ? "#A3E635" : "#3F3F46")
+                .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                .child(Input.new(this.input).h_full().text_size(12).text_color("#FAFAFA"))
+            )
+            .child(actionBtn(commitLabel, (_e, cx) => this.commit(cx), { h: 32, px: 12, textSize: 10, primary: commitEnabled, disabled: !commitEnabled }))
+        )
+      );
   }
 }
