@@ -344,8 +344,7 @@ export default class AccBoard extends View {
     const active = Boolean(opts.active);
     const caption = opts.caption ?? "";
     const onClick = opts.onClick ?? null;
-    const borderCol = active && opts.emphasizeBorder ? color : c.border;
-    const railCol = active ? color : c.borderStrong;
+    const borderCol = active && opts.emphasizeBorder ? color : c.borderStrong;
 
     return h_flex()
       .flex_1()
@@ -355,7 +354,7 @@ export default class AccBoard extends View {
       .when(Boolean(onClick), (el) =>
         el.cursor_pointer().hover((s) => s.bg(c.hover).border_color(color)).on_click(onClick)
       )
-      .child(div().w(4).h_full().bg(railCol))
+      .child(div().w(4).h_full().bg(color))
       .child(
         v_flex()
           .flex_1()
@@ -377,12 +376,12 @@ export default class AccBoard extends View {
                   .justify_center()
                   .bg(c.bg)
                   .border_1()
-                  .border_color(active ? color : c.borderStrong)
-                  .child(svg(icon).size(13).text_color(active ? color : c.muted))
+                  .border_color(color)
+                  .child(svg(icon).size(13).text_color(color))
               )
-              .child(div().flex_1().min_w(0).text_size(10.5).font_bold().text_color(c.muted).truncate().child(label))
+              .child(div().flex_1().min_w(0).text_size(10.5).font_bold().text_color(c.fg).truncate().child(label))
               .when(Boolean(onClick), (el) =>
-                el.child(div().text_size(11).font_bold().text_color(c.dim).child("↗"))
+                el.child(div().text_size(11).font_bold().text_color(color).child("↗"))
               )
           )
           .child(
@@ -391,9 +390,9 @@ export default class AccBoard extends View {
               .items_end()
               .justify_between()
               .gap(6)
-              .child(div().text_size(26).font_bold().text_color(active ? color : c.fg).child(`${value}`))
+              .child(div().text_size(26).font_bold().text_color(color).child(`${value}`))
               .when(Boolean(caption), (el) =>
-                el.child(div().text_size(9.5).text_color(active ? color : c.dim).truncate().child(caption))
+                el.child(div().text_size(9.5).text_color(active ? color : c.muted).truncate().child(caption))
               )
           )
       );
@@ -429,7 +428,7 @@ export default class AccBoard extends View {
                   emphasizeBorder: true,
                   caption: activeWorkers.length > 0 ? "sedang kerja" : "semua idle",
                 }),
-                this.renderKpiTile("INBOX", inboxCount, c.blocked, "mods/acc-explorer/icons/review.svg", c, {
+                this.renderKpiTile("INBOX", inboxCount, inboxCount > 0 ? c.blocked : "#C084FC", "mods/acc-explorer/icons/review.svg", c, {
                   active: inboxCount > 0,
                   emphasizeBorder: true,
                   caption: inboxCount > 0 ? "perlu izin" : "aman",
@@ -453,7 +452,7 @@ export default class AccBoard extends View {
                     run("layout.show", { id: "panel" });
                   },
                 }),
-                this.renderKpiTile("DONE", completed.length, c.accent, "mods/acc-explorer/icons/lead.svg", c, {
+                this.renderKpiTile("DONE", completed.length, "#38BDF8", "mods/acc-explorer/icons/lead.svg", c, {
                   active: completed.length > 0,
                   caption: tasks.length > 0 ? `dari ${tasks.length} task` : "belum ada",
                 }),
@@ -464,14 +463,14 @@ export default class AccBoard extends View {
               .w_full()
               .bg(c.card)
               .border_2()
-              .border_color(c.border)
+              .border_color(c.borderStrong)
               .cursor_pointer()
               .hover((s) => s.bg(c.hover).border_color(c.idle))
               .on_click(() => {
                 run("layout.select", { stack: "panel-body", child: "tasks" });
                 run("layout.show", { id: "panel" });
               })
-              .child(div().w(4).h_full().bg(tasks.length > 0 ? c.idle : c.borderStrong))
+              .child(div().w(4).h_full().bg(c.idle))
               .child(
                 h_flex()
                   .flex_1()
@@ -488,8 +487,8 @@ export default class AccBoard extends View {
                       .justify_center()
                       .bg(c.bg)
                       .border_1()
-                      .border_color(tasks.length > 0 ? c.idle : c.borderStrong)
-                      .child(svg("mods/acc-explorer/icons/dev.svg").size(14).text_color(tasks.length > 0 ? c.idle : c.muted))
+                      .border_color(c.idle)
+                      .child(svg("mods/acc-explorer/icons/dev.svg").size(14).text_color(c.idle))
                   )
                   .child(
                     v_flex()
@@ -497,9 +496,9 @@ export default class AccBoard extends View {
                       .min_w(0)
                       .gap(1)
                       .child(div().text_size(11).font_bold().text_color(c.fg).child("TOTAL TASK"))
-                      .child(div().text_size(9.5).text_color(c.dim).truncate().child("pipeline semua project"))
+                      .child(div().text_size(9.5).text_color(c.muted).truncate().child("pipeline semua project"))
                   )
-                  .child(div().text_size(24).font_bold().text_color(tasks.length > 0 ? c.idle : c.fg).child(`${tasks.length}`))
+                  .child(div().text_size(24).font_bold().text_color(c.idle).child(`${tasks.length}`))
                   .child(
                     div()
                       .px(6)
@@ -508,10 +507,10 @@ export default class AccBoard extends View {
                       .items_center()
                       .bg(c.bg)
                       .border_1()
-                      .border_color(c.borderStrong)
+                      .border_color(c.idle)
                       .text_size(9)
                       .font_bold()
-                      .text_color(c.muted)
+                      .text_color(c.idle)
                       .child("TASKS ↗")
                   )
               )
