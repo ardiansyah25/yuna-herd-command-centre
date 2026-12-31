@@ -635,11 +635,21 @@ export default class Changes extends View {
 
   async runGlab(args) {
     const opts = { cwd: this.root, on: this.on };
-    try {
-      return await exec("glab", args, opts);
-    } catch (err) {
-      return { code: 1, stdout: "", stderr: String(err) };
+    const candidates = [
+      "glab",
+      "C:\\Users\\Ardiansyah\\AppData\\Local\\Programs\\glab\\glab.exe",
+      "C:\\Program Files\\glab\\glab.exe",
+    ];
+    let lastErr = null;
+    for (const bin of candidates) {
+      try {
+        return await exec(bin, args, opts);
+      } catch (err) {
+        lastErr = err;
+        if (!String(err).toLowerCase().includes("not found")) break;
+      }
     }
+    return { code: 1, stdout: "", stderr: String(lastErr ?? "glab not found") };
   }
 
   loadMrs(cx) {
