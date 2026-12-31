@@ -1,5 +1,5 @@
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Scrollbar, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, appHome, checking, run } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
@@ -165,6 +165,18 @@ export default class Changes extends View {
     });
     this.historyInput.on("focus", (_e, cx) => { this.historyTyping = true; cx.notify(); });
     this.historyInput.on("blur", (_e, cx) => { this.historyTyping = false; cx.notify(); });
+    this.mrs = [];
+    this.mrLoaded = false;
+    this.mrLoading = false;
+    this.mrError = null;
+    this.showNewMr = false;
+    this.mrDraft = false;
+    this.confirmMergeIid = null;
+    this.mrSourceInput = InputState.new({ placeholder: "Source branch" });
+    this.mrTargetInput = InputState.new({ placeholder: "Target branch (cth: main)" });
+    this.mrTitleInput = InputState.new({ placeholder: "Judul Merge Request…" });
+    this.mrDescInput = TextareaState.new({ placeholder: "Deskripsi MR (opsional)…", rows: 3 });
+    this.mrDescInput.set_auto_grow(3, 6);
     this.projects = [];
     this.pickedProject = props()?.project ?? null;
     this.propFolder = props()?.folder ?? null;
@@ -296,6 +308,11 @@ export default class Changes extends View {
       this.historyInput.set_value("");
       this.selectedCommit = null;
       this.commitPreview = [];
+      this.mrs = [];
+      this.mrLoaded = false;
+      this.mrError = null;
+      this.showNewMr = false;
+      this.confirmMergeIid = null;
       this.confirmDiscard = null;
       this.setLines([]);
       this.message = "";
@@ -616,6 +633,295 @@ export default class Changes extends View {
     cx.notify();
   }
 
+  async runGlab(args) {
+    const opts = { cwd: this.root, on: this.on };
+    try {
+      return await exec("glab", args, opts);
+    } catch (err) {
+      return { code: 1, stdout: "", stderr: String(err) };
+    }
+  }
+
+  loadMrs(cx) {
+    if (!this.root || this.mrLoading) return;
+    const context = this.context;
+    this.mrLoading = true;
+    this.mrError = null;
+    this.confirmMergeIid = null;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await this.runGlab(["mr", "list", "-F", "json"]);
+        if (!this.current(context)) return;
+        if (r.code !== 0) {
+          this.mrs = [];
+          this.mrError = (r.stderr || r.stdout || "glab gagal dijalankan (pastikan sudah restart Herdr jika baru install glab).").trim();
+        } else {
+          const parsed = r.stdout.trim() ? JSON.parse(r.stdout) : [];
+          this.mrs = Array.isArray(parsed) ? parsed : [];
+          this.mrLoaded = true;
+        }
+      } catch (e) {
+        if (this.current(context)) {
+          this.mrs = [];
+          this.mrError = `Gagal parse daftar MR: ${e}`;
+        }
+      } finally {
+        if (this.current(context)) this.mrLoading = false;
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  toggleNewMr(cx) {
+    this.showNewMr = !this.showNewMr;
+    if (this.showNewMr) {
+      if (!(this.mrSourceInput.value?.() ?? "").trim() && this.branch) {
+        this.mrSourceInput.set_value(this.branch);
+      }
+      if (!(this.mrTargetInput.value?.() ?? "").trim()) {
+        this.mrTargetInput.set_value("main");
+      }
+    }
+    this.note = null;
+    cx.notify();
+  }
+
+  createMr(cx) {
+    if (!this.root || this.busy) return;
+    const source = (this.mrSourceInput.value?.() ?? "").trim() || this.branch;
+    const target = (this.mrTargetInput.value?.() ?? "").trim() || "main";
+    const title = (this.mrTitleInput.value?.() ?? "").trim();
+    const desc = (this.mrDescInput.value?.() ?? "").trim();
+    if (!title) {
+      this.setNote("Judul MR tidak boleh kosong.", true);
+      cx.notify();
+      return;
+    }
+    const args = [
+      "mr", "create",
+      "--source-branch", source,
+      "--target-branch", target,
+      "--title", title,
+      "--yes",
+      "--no-editor",
+    ];
+    if (desc) args.push("--description", desc);
+    if (this.mrDraft) args.push("--draft");
+
+    const context = this.context;
+    this.busy = true;
+    this.busyAction = "NewMR";
+    this.note = null;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await this.runGlab(args);
+        if (!this.current(context)) return;
+        if (r.code !== 0) {
+          this.setNote(`Gagal buat MR: ${(r.stderr || r.stdout).trim()}`, true);
+        } else {
+          this.mrTitleInput.set_value("");
+          this.mrDescInput.set_value("");
+          this.mrDraft = false;
+          this.showNewMr = false;
+          this.setNote(`MR berhasil dibuat (${source} → ${target}).`, false);
+          this.loadMrs(cx);
+        }
+      } finally {
+        this.busy = false;
+        this.busyAction = null;
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  mergeMr(iid, cx) {
+    if (!this.root || this.busy) return;
+    if (this.confirmMergeIid !== iid) {
+      this.confirmMergeIid = iid;
+      this.setNote(`Klik OK? sekali lagi untuk merge MR !${iid}`, false);
+      cx.notify();
+      return;
+    }
+    const context = this.context;
+    this.busy = true;
+    this.busyAction = "Merge";
+    this.confirmMergeIid = null;
+    this.note = null;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await this.runGlab(["mr", "merge", String(iid), "--yes"]);
+        if (!this.current(context)) return;
+        if (r.code !== 0) {
+          this.setNote(`Gagal merge !${iid}: ${(r.stderr || r.stdout).trim()}`, true);
+        } else {
+          this.setNote(`MR !${iid} berhasil di-merge.`, false);
+          this.loadMrs(cx);
+        }
+      } finally {
+        this.busy = false;
+        this.busyAction = null;
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  openMrUrl(url) {
+    if (!url) return;
+    exec("explorer.exe", [url]).catch(() => {});
+  }
+
+  renderMrs() {
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .child(
+        h_flex()
+          .flex_none()
+          .px(8)
+          .py(6)
+          .gap(6)
+          .items_center()
+          .bg("#0B0B0F")
+          .border_b(1)
+          .border_color("#3F3F46")
+          .child(div().flex_1().text_size(10).font_bold().text_color("#A1A1AA").child(`OPEN MERGE REQUESTS (${this.mrs.length})`))
+          .child(actionBtn(this.mrLoading ? "…" : "↻", (_e, cx) => this.loadMrs(cx), { h: 22, px: 7, disabled: this.mrLoading }))
+          .child(actionBtn(this.showNewMr ? "BATAL" : "+ NEW MR", (_e, cx) => this.toggleNewMr(cx), { h: 22, px: 8, primary: !this.showNewMr }))
+      )
+      .when(this.showNewMr, (el) =>
+        el.child(
+          v_flex()
+            .flex_none()
+            .p(8)
+            .gap(6)
+            .bg("#14141A")
+            .border_b(1)
+            .border_color("#A3E635")
+            .child(
+              h_flex()
+                .w_full()
+                .gap(6)
+                .child(
+                  v_flex()
+                    .flex_1()
+                    .gap(2)
+                    .child(div().text_size(8.5).font_bold().text_color("#71717A").child("SOURCE BRANCH"))
+                    .child(
+                      div().h(28).px(8).flex().items_center().bg("#0B0B0F").border_1().border_color("#52525B")
+                        .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                        .child(Input.new(this.mrSourceInput).h_full().text_size(11).text_color("#FAFAFA"))
+                    )
+                )
+                .child(
+                  v_flex()
+                    .flex_1()
+                    .gap(2)
+                    .child(div().text_size(8.5).font_bold().text_color("#71717A").child("TARGET BRANCH"))
+                    .child(
+                      div().h(28).px(8).flex().items_center().bg("#0B0B0F").border_1().border_color("#52525B")
+                        .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                        .child(Input.new(this.mrTargetInput).h_full().text_size(11).text_color("#FAFAFA"))
+                    )
+                )
+            )
+            .child(
+              div().h(28).px(8).flex().items_center().bg("#0B0B0F").border_1().border_color("#52525B")
+                .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                .child(Input.new(this.mrTitleInput).h_full().text_size(11.5).text_color("#FAFAFA"))
+            )
+            .child(
+              div().w_full().px(8).py(6).bg("#0B0B0F").border_1().border_color("#52525B")
+                .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                .child(Textarea.new(this.mrDescInput).w_full().text_size(11).text_color("#FAFAFA"))
+            )
+            .child(
+              h_flex()
+                .w_full()
+                .gap(6)
+                .items_center()
+                .child(actionBtn(this.mrDraft ? "DRAFT: ON" : "DRAFT: OFF", (_e, cx) => { this.mrDraft = !this.mrDraft; cx.notify(); }, { h: 24, px: 8, primary: this.mrDraft }))
+                .child(div().flex_1())
+                .child(actionBtn(this.busyAction === "NewMR" ? "MEMBUAT…" : "CREATE MR", (_e, cx) => this.createMr(cx), { h: 24, px: 10, primary: true, disabled: this.busy }))
+            )
+        )
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_h(0)
+          .relative()
+          .child(
+            v_flex()
+              .id("changes-mrs")
+              .absolute()
+              .inset_0()
+              .overflow_y_scroll()
+              .p(8)
+              .gap(6)
+              .when(Boolean(this.mrError), (list) =>
+                list.child(
+                  div().p(9).bg("#3B0D0D").border_1().border_color("#EF4444").text_size(11).text_color("#FCA5A5").child(this.mrError)
+                )
+              )
+              .when(!this.mrError && this.mrLoading && !this.mrs.length, (list) =>
+                list.child(div().p(8).text_size(11).text_color("#A1A1AA").child("Memuat Merge Requests…"))
+              )
+              .when(!this.mrError && !this.mrLoading && !this.mrs.length, (list) =>
+                list.child(div().p(8).text_size(11).text_color("#71717A").child("Tidak ada open Merge Request."))
+              )
+              .children(
+                this.mrs.map((mr) => {
+                  const isConfirming = this.confirmMergeIid === mr.iid;
+                  return v_flex()
+                    .id(`mr-${mr.iid}`)
+                    .w_full()
+                    .flex_none()
+                    .p(9)
+                    .gap(6)
+                    .bg("#14141A")
+                    .border_1()
+                    .border_color(mr.draft ? "#FACC15" : "#3F3F46")
+                    .hover((s) => s.border_color("#A3E635"))
+                    .child(
+                      h_flex()
+                        .w_full()
+                        .gap(6)
+                        .items_center()
+                        .child(div().px(5).h(18).flex().items_center().bg("#0B0B0F").border_1().border_color("#22D3EE").text_size(9.5).font_bold().text_color("#22D3EE").child(`!${mr.iid}`))
+                        .when(Boolean(mr.draft), (r) =>
+                          r.child(div().px(5).h(18).flex().items_center().bg("#FACC15").text_size(8.5).font_bold().text_color("#09090B").child("DRAFT"))
+                        )
+                        .child(div().flex_1().min_w(0).text_size(11.5).font_bold().text_color("#FAFAFA").truncate().child(mr.title ?? ""))
+                    )
+                    .child(
+                      h_flex()
+                        .w_full()
+                        .gap(6)
+                        .items_center()
+                        .child(div().text_size(9.5).font_bold().text_color("#A3E635").truncate().child(`${mr.source_branch ?? "?"} → ${mr.target_branch ?? "?"}`))
+                        .child(div().flex_1())
+                        .child(div().text_size(9.5).text_color("#71717A").child(mr.author?.username ?? ""))
+                    )
+                    .child(
+                      h_flex()
+                        .w_full()
+                        .gap(5)
+                        .justify_end()
+                        .when(Boolean(mr.web_url), (r) =>
+                          r.child(actionBtn("OPEN ↗", () => this.openMrUrl(mr.web_url), { h: 20, px: 7, textSize: 9 }))
+                        )
+                        .child(actionBtn(isConfirming ? "OK?" : "MERGE", (_e, cx) => this.mergeMr(mr.iid, cx), { h: 20, px: 8, textSize: 9, primary: !isConfirming, danger: isConfirming, disabled: this.busy }))
+                    );
+                })
+              )
+          )
+          .child(Scrollbar.vertical("changes-mrs").absolute().inset_0())
+      );
+  }
+
   gutter(size) { return Math.ceil(this.gutterChars * charWidth(size)) + 2; }
 
   diffRow({ kind, number, text }, size) {
@@ -856,6 +1162,11 @@ export default class Changes extends View {
           h_flex().w_full().px(8).py(5).gap(5).items_center().bg("#14141A").border_b(1).border_color("#3F3F46")
             .child(pill("Changes", this.viewMode === "changes", (_e, cx) => { this.viewMode = "changes"; cx.notify(); }))
             .child(pill(`History (${this.commits.length})`, this.viewMode === "history", (_e, cx) => { this.viewMode = "history"; cx.notify(); }))
+            .child(pill(this.mrLoaded ? `MR (${this.mrs.length})` : "MR", this.viewMode === "mr", (_e, cx) => {
+              this.viewMode = "mr";
+              if (!this.mrLoaded && !this.mrLoading) this.loadMrs(cx);
+              cx.notify();
+            }))
             .child(div().flex_1())
             .child(actionBtn(this.busyAction === "Fetch" ? "…" : "FETCH", (_e, cx) => this.runGitAction("Fetch", [["fetch"]], cx, "Fetch selesai."), { disabled: this.busy }))
             .child(actionBtn(this.busyAction === "Pull" ? "…" : "PULL", (_e, cx) => this.runGitAction("Pull", [["pull"]], cx, "Pull selesai."), { disabled: this.busy }))
@@ -869,7 +1180,8 @@ export default class Changes extends View {
             pill(proj.label || id, this.pickedProject === id, (_e, cx) => { this.pickedProject = id; this.refresh(cx); cx.notify(); }))))
       )
       .when(this.viewMode === "history" && !this.propFile, (el) => el.child(this.renderHistory()))
-      .when(this.viewMode === "changes" || Boolean(this.propFile), (el) =>
+      .when(this.viewMode === "mr" && !this.propFile, (el) => el.child(this.renderMrs()))
+      .when((this.viewMode === "changes" || Boolean(this.propFile)) && this.viewMode !== "mr", (el) =>
         el
           .child(
             div().flex_1().min_h(56).max_h(Math.max(90, (this.staged.length + this.unstaged.length) * 36 + 68)).relative().border_b(1).border_color("#3F3F46")
