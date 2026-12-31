@@ -55,7 +55,7 @@
       "content": { "mod": "acc-explorer" }
     },
     {
-      "id": "center",
+      "id": "work",
       "type": "column",
       "size": { "weight": 1 },
       "min": 360,
@@ -69,95 +69,110 @@
           "content": { "mod": "acc-tabs" }
         },
         {
-          "id": "center-view",
-          "type": "stack",
-          "active": "center-tab",
+          "id": "work-body",
+          "type": "row",
+          "size": { "weight": 1 },
+          "divider": {
+            "width": 2,
+            "color": "#3F3F46",
+            "hover": "#A3E635",
+            "active": "#A3E635"
+          },
           "children": [
             {
-              "id": "center-tab",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": { "mod": "sheet-pane" },
-                    "height": 30,
-                    "program_background": true
-                  },
-                  "background": "#0B0B0F",
-                  "border": { "width": 2, "color": "#3F3F46" },
-                  "focus": { "width": 2, "color": "#A3E635" },
-                  "focus_lone": false,
-                  "veil": 0.15,
-                  "gap": 1,
-                  "lone": true
+              "id": "center-view",
+              "type": "stack",
+              "size": { "weight": 1 },
+              "min": 360,
+              "active": "center-tab",
+              "children": [
+                {
+                  "id": "center-tab",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": { "mod": "sheet-pane" },
+                        "height": 30,
+                        "program_background": true
+                      },
+                      "background": "#0B0B0F",
+                      "border": { "width": 2, "color": "#3F3F46" },
+                      "focus": { "width": 2, "color": "#A3E635" },
+                      "focus_lone": false,
+                      "veil": 0.15,
+                      "gap": 1,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "center-agent",
+                  "type": "block",
+                  "content": {
+                    "agent": "focused"
+                  }
                 }
-              }
+              ]
             },
             {
-              "id": "center-agent",
-              "type": "block",
-              "content": {
-                "agent": "focused"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "panel",
-      "type": "column",
-      "size": { "px": 340 },
-      "min": 280,
-      "max": 640,
-      "hidden": false,
-      "background": "chrome",
-      "children": [
-        {
-          "id": "panel-body",
-          "type": "stack",
-          "active": "board",
-          "children": [
-            {
-              "id": "board",
-              "type": "block",
-              "content": { "mod": "acc-board" }
-            },
-            {
-              "id": "inbox",
-              "type": "block",
-              "content": { "mod": "acc-inbox" }
-            },
-            {
-              "id": "kanban",
-              "type": "block",
-              "content": { "mod": "acc-kanban" }
-            },
-            {
-              "id": "tasks",
-              "type": "block",
-              "content": { "mod": "acc-tasks" }
-            },
-            {
-              "id": "issues",
-              "type": "block",
-              "content": { "mod": "acc-issues" }
-            },
-            {
-              "id": "files",
-              "type": "block",
-              "content": { "mod": "acc-files", "props": { "bare": true } }
-            },
-            {
-              "id": "changes",
-              "type": "block",
-              "content": { "mod": "acc-changes", "props": { "bare": true } }
-            },
-            {
-              "id": "log",
-              "type": "block",
-              "content": { "mod": "acc-log" }
+              "id": "panel",
+              "type": "column",
+              "size": { "px": 340 },
+              "min": 280,
+              "max": 640,
+              "hidden": false,
+              "background": "chrome",
+              "children": [
+                {
+                  "id": "panel-body",
+                  "type": "stack",
+                  "active": "board",
+                  "children": [
+                    {
+                      "id": "board",
+                      "type": "block",
+                      "content": { "mod": "acc-board" }
+                    },
+                    {
+                      "id": "inbox",
+                      "type": "block",
+                      "content": { "mod": "acc-inbox" }
+                    },
+                    {
+                      "id": "kanban",
+                      "type": "block",
+                      "content": { "mod": "acc-kanban" }
+                    },
+                    {
+                      "id": "tasks",
+                      "type": "block",
+                      "content": { "mod": "acc-tasks" }
+                    },
+                    {
+                      "id": "issues",
+                      "type": "block",
+                      "content": { "mod": "acc-issues" }
+                    },
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": { "mod": "acc-files", "props": { "bare": true } }
+                    },
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": { "mod": "acc-changes", "props": { "bare": true } }
+                    },
+                    {
+                      "id": "log",
+                      "type": "block",
+                      "content": { "mod": "acc-log" }
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
@@ -165,4 +180,3 @@
     }
   ]
 }
-
