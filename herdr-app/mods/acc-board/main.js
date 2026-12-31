@@ -8,14 +8,12 @@ import {
   notify,
   readTextFile,
   run,
-  theme,
   window,
 } from "herdr";
 import { PROJECT_ROLE_ORDER, normalizeConfig, normalizeState } from "./model.mjs";
 
 const CONFIG_FILE = `${appHome()}/orchestration.json`;
 const STATE_FILE = `${appHome()}/data/orchestrator-state.json`;
-const EVENTS_FILE = `${appHome()}/data/orchestrator-events.jsonl`;
 const ISSUES_STATE_FILE = `${appHome()}/data/issues-state.json`;
 const ENGINE_SCRIPT = `${appHome()}/orchestrator/engine.mjs`;
 
@@ -139,7 +137,6 @@ function roleIconTile(role, c) {
       .child(image("mods/acc-explorer/icons/yuna.jpg").size(26));
   }
   const meta = {
-    master: { icon: "mods/acc-explorer/icons/master.svg", color: "#A3E635" },
     "project-lead": { icon: "mods/acc-explorer/icons/lead.svg", color: "#FACC15" },
     developer: { icon: "mods/acc-explorer/icons/dev.svg", color: "#38BDF8" },
     reviewer: { icon: "mods/acc-explorer/icons/review.svg", color: "#C084FC" },
@@ -184,15 +181,13 @@ function btn(label, action, c, opts = {}) {
     .rounded(0)
     .items_center()
     .justify_center()
-    .cursor_pointer()
-    .bg(opts.primary ? c.solid : opts.danger ? c.blocked : c.bg)
-    .text_color(opts.primary ? c.solidFg : opts.danger ? "#FFFFFF" : c.fg)
+    .when(!opts.disabled, (el) => el.cursor_pointer().hover((s) => s.border_color(c.accent)).on_click(action))
+    .bg(opts.disabled ? c.offBg : opts.primary ? c.solid : opts.danger ? c.blocked : c.bg)
+    .text_color(opts.disabled ? c.dim : opts.primary ? c.solidFg : opts.danger ? "#FFFFFF" : c.fg)
     .text_size(10)
     .font_bold()
     .border_1()
-    .border_color(opts.primary ? c.solid : opts.danger ? c.blocked : c.borderStrong)
-    .hover((s) => s.border_color(c.accent))
-    .on_click(action)
+    .border_color(opts.disabled ? c.border : opts.primary ? c.solid : opts.danger ? c.blocked : c.borderStrong)
     .child(label.toUpperCase());
 }
 
@@ -221,7 +216,7 @@ function sectionHeader(title, count, c, action = null) {
 
 export default class AccBoard extends View {
   init(_props, cx) {
-    this.tab = "overview";
+    this.reconciling = false;
     this.config = normalizeConfig({});
     this.state = {
       ...normalizeState({}),
@@ -230,7 +225,6 @@ export default class AccBoard extends View {
       approvals: [],
       usage: null,
     };
-    this.events = [];
     this.issuesSummary = { total: null, synced: false };
 
     if (checking()) return;
@@ -247,10 +241,9 @@ export default class AccBoard extends View {
   }
 
   async load() {
-    const [rawCfg, rawSt, rawEv, rawIssues] = await Promise.all([
+    const [rawCfg, rawSt, rawIssues] = await Promise.all([
       readTextFile(CONFIG_FILE).catch(() => null),
       readTextFile(STATE_FILE).catch(() => null),
-      readTextFile(EVENTS_FILE).catch(() => null),
       readTextFile(ISSUES_STATE_FILE).catch(() => null),
     ]);
     try {
@@ -270,17 +263,6 @@ export default class AccBoard extends View {
     } catch {
       // Keep previous
     }
-    if (rawEv) {
-      this.events = rawEv
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .slice(-40)
-        .map((line) => { try { return JSON.parse(line); } catch { return null; } })
-        .filter(Boolean)
-        .reverse();
-    } else {
-      this.events = [];
-    }
     try {
       const parsedIssues = rawIssues ? JSON.parse(rawIssues) : null;
       const okEntries = Object.values(parsedIssues?.projects ?? {}).filter(
@@ -295,15 +277,38 @@ export default class AccBoard extends View {
   }
 
   async callEngine(args) {
-    const res = await exec("node", [ENGINE_SCRIPT, ...args]);
-    if (res.code !== 0) {
-      notify({
-        title: "ORCH ENGINE ERROR",
-        body: res.stderr || res.stdout || "Command failed",
-        level: "error",
-      });
+    if (this.reconciling) return;
+    this.reconciling = true;
+    try {
+      const res = await exec("node", [ENGINE_SCRIPT, ...args]);
+      if (res.code !== 0) {
+        notify({
+          title: "ORCH ENGINE ERROR",
+          body: res.stderr || res.stdout || "Command failed",
+          level: "error",
+        });
+      }
+      await this.load();
+    } finally {
+      this.reconciling = false;
     }
-    await this.load();
+  }
+
+  trackedAgentMap() {
+    const map = new Map();
+    if (this.state.master?.address) {
+      map.set(this.state.master.address, { projectId: "GLOBAL", role: "master", label: "Yuna · Coordinator" });
+    }
+    for (const [projectId, ps] of Object.entries(this.state.projects ?? {})) {
+      const projLabel = this.config.projects?.[projectId]?.label ?? projectId;
+      for (const role of PROJECT_ROLE_ORDER) {
+        const addr = ps.agents?.[role]?.address;
+        if (addr) {
+          map.set(addr, { projectId, role, label: `${projLabel} · ${role}` });
+        }
+      }
+    }
+    return map;
   }
 
   allTasks() {
@@ -344,11 +349,15 @@ export default class AccBoard extends View {
 
   renderOverview(c) {
     const liveAgents = agents();
-    const activeWorkers = liveAgents.filter((a) => ["working", "starting"].includes(a.status));
+    const trackedMap = this.trackedAgentMap();
+    const activeWorkers = liveAgents.filter(
+      (a) => trackedMap.has(a.address) && ["working", "starting"].includes(a.status)
+    );
+    const blockedAgents = liveAgents.filter((a) => a.status === "blocked");
     const tasks = this.allTasks();
     const completed = tasks.filter((t) => ["validated", "stopped"].includes(t.status));
-    const failed = tasks.filter((t) => ["failed", "unknown", "error"].includes(t.status));
     const pendingApprovals = this.state.approvals.filter((a) => a.status === "pending");
+    const inboxCount = blockedAgents.length + pendingApprovals.length;
     const projectEntries = Object.entries(this.config.projects ?? {});
     const masterStatus = this.state.master?.status ?? "stopped";
 
@@ -367,8 +376,8 @@ export default class AccBoard extends View {
                 this.renderKpiTile("ACTIVE", activeWorkers.length, c.working, "icons/agent.svg", c),
                 this.renderKpiTile(
                   "INBOX",
-                  pendingApprovals.length,
-                  pendingApprovals.length ? c.blocked : c.muted,
+                  inboxCount,
+                  inboxCount ? c.blocked : c.muted,
                   "mods/acc-explorer/icons/review.svg",
                   c,
                   () => {
@@ -495,8 +504,9 @@ export default class AccBoard extends View {
           .child(sectionHeader("ACTIVE WORKERS", activeWorkers.length, c))
           .children(
             activeWorkers.length
-              ? activeWorkers.map((a) =>
-                h_flex()
+              ? activeWorkers.map((a) => {
+                const meta = trackedMap.get(a.address);
+                return h_flex()
                   .w_full()
                   .px(10)
                   .py(9)
@@ -528,7 +538,7 @@ export default class AccBoard extends View {
                           .font_bold()
                           .text_color(c.fg)
                           .truncate()
-                          .child(a.space_name)
+                          .child(meta?.label ?? a.space_name)
                       )
                       .child(
                         div()
@@ -540,8 +550,8 @@ export default class AccBoard extends View {
                   )
                   .child(statusBadge(a.status, c))
                   .child(btn("Intip", () => run("terminal.peek", { terminal: a.address }), c))
-                  .child(btn("Focus", () => run("agent.focus", { terminal: a.address }), c, { primary: true }))
-              )
+                  .child(btn("Focus", () => run("agent.focus", { terminal: a.address }), c, { primary: true }));
+              })
               : [
                 div()
                   .px(6)
@@ -672,124 +682,6 @@ export default class AccBoard extends View {
       );
   }
 
-  renderInbox(c) {
-    const blockedAgents = agents().filter((a) => a.status === "blocked");
-    const pending = this.state.approvals.filter((a) => a.status === "pending");
-
-    return v_flex()
-      .w_full()
-      .gap(8)
-      .child(
-        v_flex()
-          .w_full()
-          .p(8)
-          .gap(6)
-          .bg(c.card)
-          .border_2()
-          .border_color(blockedAgents.length ? c.blocked : c.border)
-          .child(sectionHeader("DECISION INBOX (BLOCKED)", blockedAgents.length, c))
-          .children(
-            blockedAgents.length
-              ? blockedAgents.map((a) =>
-                h_flex()
-                  .w_full()
-                  .px(6)
-                  .py(5)
-                  .gap(6)
-                  .items_center()
-                  .bg(c.bg)
-                  .border_1()
-                  .border_color(c.blocked)
-                  .child(
-                    h_flex()
-                      .w(20)
-                      .h(20)
-                      .items_center()
-                      .justify_center()
-                      .bg(c.card)
-                      .border_1()
-                      .border_color(c.blocked)
-                      .child(svg(runtimeIconPath(a.app ?? a.program?.id)).size(12).text_color(c.fg))
-                  )
-                  .child(div().flex_1().text_size(11).font_bold().text_color(c.fg).truncate().child(`${a.space_name} · ${a.address}`))
-                  .child(btn("Focus", () => run("agent.focus", { terminal: a.address }), c, { primary: true }))
-              )
-              : [div().text_size(11).text_color(c.muted).child("Tidak ada agent yang menunggu izin.")]
-          )
-      )
-      .child(
-        v_flex()
-          .w_full()
-          .p(8)
-          .gap(6)
-          .bg(c.card)
-          .border_2()
-          .border_color(c.border)
-          .child(sectionHeader("PENDING APPROVALS", pending.length, c))
-          .children(
-            pending.length
-              ? pending.map((item) =>
-                v_flex()
-                  .w_full()
-                  .p(7)
-                  .gap(5)
-                  .bg(c.bg)
-                  .border_2()
-                  .border_color(c.idle)
-                  .child(div().text_size(11).font_bold().text_color(c.fg).child(item.title ?? item.id))
-                  .when(Boolean(item.summary), (el) =>
-                    el.child(div().text_size(10).text_color(c.muted).child(item.summary))
-                  )
-                  .child(
-                    h_flex()
-                      .gap(5)
-                      .justify_end()
-                      .when(item.kind === "task_validation", (el) =>
-                        el.child(btn("Validate", () => this.callEngine(["validate", item.project, item.role, "high"]), c, { primary: true }))
-                      )
-                      .child(btn("Approve", () => this.callEngine(["approve", item.id]), c))
-                      .child(btn("Reject", () => this.callEngine(["reject", item.id]), c, { danger: true }))
-                  )
-              )
-              : [div().text_size(11).text_color(c.muted).child("Tidak ada approval tertunda.")]
-          )
-      );
-  }
-
-  renderLog(c) {
-    return v_flex()
-      .w_full()
-      .p(8)
-      .gap(6)
-      .bg(c.card)
-      .border_2()
-      .border_color(c.border)
-      .child(sectionHeader("ACTIVITY LOG (ACTUAL)", this.events.length, c))
-      .children(
-        this.events.length
-          ? this.events.map((ev) => {
-            const time = ev.ts ? new Date(ev.ts).toTimeString().slice(0, 8) : "--:--:--";
-            return v_flex()
-              .w_full()
-              .px(6)
-              .py(5)
-              .gap(2)
-              .bg(c.bg)
-              .border_1()
-              .border_color(c.border)
-              .child(
-                h_flex()
-                  .gap(6)
-                  .items_center()
-                  .child(div().text_size(9).text_color(c.dim).child(time))
-                  .child(div().text_size(9).font_bold().text_color(c.accent).child((ev.type ?? "event").toUpperCase()))
-              )
-              .child(div().text_size(10).text_color(c.fg).child(ev.message ?? ""));
-          })
-          : [div().text_size(11).text_color(c.muted).child("Belum ada aktivitas tercatat.")]
-      );
-  }
-
   render() {
     const c = pal();
     const engineRunning = this.state.engine?.status === "running";
@@ -809,7 +701,7 @@ export default class AccBoard extends View {
           .border_color(c.border)
           .child(div().w(7).h(7).bg(engineRunning ? c.working : c.blocked))
           .child(div().flex_1().text_size(12).font_bold().text_color(c.fg).child("CONTROL BOARD"))
-          .child(btn("↻", () => this.callEngine(["reconcile"]), c))
+          .child(btn(this.reconciling ? "..." : "↻", () => this.callEngine(["reconcile"]), c, { disabled: this.reconciling }))
           .child(btn("Config", () => run("mod.open", { name: "orchestrator" }), c))
       )
       .child(
