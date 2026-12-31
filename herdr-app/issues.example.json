@@ -1,0 +1,12 @@
+﻿{
+    "version":  1,
+    "projects":  {
+                     "dashboard-alpha":  {
+                                             "provider":  "gitlab",
+                                             "baseUrl":  "http://172.16.11.20",
+                                             "repo":  "Feen/dashboard-alpha",
+                                             "tokenEnv":  "GITLAB_TOKEN",
+                                             "token":  ""
+                                         }
+                 }
+}

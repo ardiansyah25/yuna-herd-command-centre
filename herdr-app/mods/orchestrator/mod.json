@@ -1,0 +1,17 @@
+{
+  "place": "none",
+  "title": "Orchestrator",
+  "focusable": true,
+  "overlay": {
+    "kind": "dialog",
+    "width": 520
+  },
+  "palette": [
+    {
+      "title": "Open Orchestrator",
+      "command": "mod.open",
+      "args": { "name": "orchestrator" },
+      "words": "projects agents roles lifecycle"
+    }
+  ]
+}

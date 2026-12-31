@@ -1,0 +1,150 @@
+{
+  "version": 3,
+  "master": {
+    "label": "Yuna",
+    "runtime": "antigravity",
+    "folder": "C:\\Users\\Ardiansyah\\yuna-workspace",
+    "template": "role-master",
+    "lifecycle": "persistent"
+  },
+  "roles": {
+    "master": {
+      "label": "Yuna",
+      "short": "Yuna",
+      "template": "role-master",
+      "children": [
+        "project-lead"
+      ],
+      "defaultLifecycle": "persistent"
+    },
+    "project-lead": {
+      "label": "Project Lead",
+      "short": "Lead",
+      "template": "role-lead",
+      "children": [
+        "developer",
+        "reviewer",
+        "tester"
+      ],
+      "defaultLifecycle": "persistent"
+    },
+    "developer": {
+      "label": "Developer",
+      "short": "Dev",
+      "template": "role-developer",
+      "children": [],
+      "defaultLifecycle": "task"
+    },
+    "reviewer": {
+      "label": "Reviewer",
+      "short": "Review",
+      "template": "role-reviewer",
+      "children": [],
+      "defaultLifecycle": "task"
+    },
+    "tester": {
+      "label": "Tester",
+      "short": "Test",
+      "template": "role-tester",
+      "children": [],
+      "defaultLifecycle": "task"
+    }
+  },
+  "runtimes": {
+    "antigravity": {
+      "label": "Antigravity",
+      "argv": [
+        "agy"
+      ],
+      "promptFlag": "-i",
+      "modelFlag": "--model",
+      "thinkingFlag": "--effort"
+    },
+    "pi": {
+      "label": "Pi",
+      "argv": [
+        "pi"
+      ],
+      "modelFlag": "--model",
+      "thinkingFlag": "--thinking"
+    },
+    "codex": {
+      "label": "Codex",
+      "argv": [
+        "codex",
+        "--no-daemon"
+      ],
+      "modelFlag": "-m"
+    },
+    "claude": {
+      "label": "Claude Code",
+      "argv": [
+        "claude"
+      ],
+      "modelFlag": "--model"
+    }
+  },
+  "defaultAssignments": {
+    "project-lead": "antigravity",
+    "developer": "antigravity",
+    "reviewer": "antigravity",
+    "tester": "antigravity"
+  },
+  "projects": {
+    "dashboard-alpha": {
+      "label": "dashboard-alpha",
+      "folder": "C:\\laragon\\www\\dashboard-alpha",
+      "machine": null,
+      "enabled": true,
+      "lifecycle": {
+        "project_lead": "persistent"
+      },
+      "assignments": {
+        "project-lead": "antigravity",
+        "developer": "antigravity",
+        "reviewer": "antigravity",
+        "tester": "antigravity"
+      },
+      "profiles": {
+        "project-lead": {
+          "model": "gemini-helium-medium",
+          "thinking": "medium"
+        },
+        "developer": {
+          "model": "gemini-helium-medium",
+          "thinking": "medium"
+        },
+        "reviewer": {
+          "model": "gemini-helium-medium",
+          "thinking": "medium"
+        },
+        "tester": {
+          "model": "gemini-helium-medium",
+          "thinking": "medium"
+        }
+      }
+    },
+    "adminsand": {
+      "label": "adminsand",
+      "folder": "C:\\laragon\\www\\adminsand",
+      "machine": null,
+      "enabled": true,
+      "lifecycle": {
+        "project_lead": "persistent"
+      },
+      "assignments": {
+        "project-lead": "antigravity",
+        "developer": "antigravity",
+        "reviewer": "antigravity",
+        "tester": "antigravity"
+      },
+      "profiles": {}
+    }
+  },
+  "policies": {
+    "unknownCompletion": "reconcile-first",
+    "stopWorkersAfterValidation": true,
+    "persistentAgentsIdle": true,
+    "autoRerunUnknown": false
+  }
+}

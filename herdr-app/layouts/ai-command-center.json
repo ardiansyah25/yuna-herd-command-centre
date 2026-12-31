@@ -1,0 +1,167 @@
+{
+  "id": "root",
+  "title": "AI Command Center",
+  "type": "row",
+  "background": "#0B0B0F",
+  "colors": {
+    "background": "#0B0B0F",
+    "chrome": "#0B0B0F",
+    "surface": "#14141A",
+    "raised": "#14141A",
+    "hover": "#1F1F29",
+    "selected": "#23291A",
+    "border": "#3F3F46",
+    "foreground": "#FAFAFA",
+    "muted": "#A1A1AA",
+    "dim": "#71717A",
+    "accent": "#A3E635",
+    "accent_foreground": "#09090B",
+    "solid": "#A3E635",
+    "solid_foreground": "#09090B",
+    "working": "#A3E635",
+    "blocked": "#EF4444",
+    "done": "#22D3EE",
+    "idle": "#FACC15"
+  },
+  "titlebar": "none",
+  "traffic_lights": [12, 16],
+  "terminal_padding": [6, 16],
+  "divider": {
+    "width": 2,
+    "color": "#3F3F46",
+    "hover": "#A3E635",
+    "active": "#A3E635"
+  },
+  "options": {
+    "center_mode": {
+      "kind": "choice",
+      "label": "Center panel mode",
+      "description": "Default uses active tab (splits & multi-tab). Focused Agent shows one full-size agent.",
+      "default": "tab",
+      "choices": [
+        { "value": "tab", "label": "Active Tab (default)" },
+        { "value": "agent", "label": "Focused Agent" }
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "explorer",
+      "type": "block",
+      "size": { "px": 276 },
+      "min": 210,
+      "max": 420,
+      "background": "chrome",
+      "content": { "mod": "acc-explorer" }
+    },
+    {
+      "id": "center",
+      "type": "column",
+      "size": { "weight": 1 },
+      "min": 360,
+      "background": "background",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "size": { "px": 42 },
+          "window_drag": true,
+          "content": { "mod": "acc-tabs" }
+        },
+        {
+          "id": "center-view",
+          "type": "stack",
+          "active": "center-tab",
+          "children": [
+            {
+              "id": "center-tab",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": { "mod": "sheet-pane" },
+                    "height": 30,
+                    "program_background": true
+                  },
+                  "background": "#0B0B0F",
+                  "border": { "width": 2, "color": "#3F3F46" },
+                  "focus": { "width": 2, "color": "#A3E635" },
+                  "focus_lone": false,
+                  "veil": 0.15,
+                  "gap": 1,
+                  "lone": true
+                }
+              }
+            },
+            {
+              "id": "center-agent",
+              "type": "block",
+              "content": {
+                "agent": "focused"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "type": "column",
+      "size": { "px": 340 },
+      "min": 280,
+      "max": 640,
+      "hidden": false,
+      "background": "chrome",
+      "children": [
+        {
+          "id": "panel-body",
+          "type": "stack",
+          "active": "board",
+          "children": [
+            {
+              "id": "board",
+              "type": "block",
+              "content": { "mod": "acc-board" }
+            },
+            {
+              "id": "inbox",
+              "type": "block",
+              "content": { "mod": "acc-inbox" }
+            },
+            {
+              "id": "kanban",
+              "type": "block",
+              "content": { "mod": "acc-kanban" }
+            },
+            {
+              "id": "tasks",
+              "type": "block",
+              "content": { "mod": "acc-tasks" }
+            },
+            {
+              "id": "issues",
+              "type": "block",
+              "content": { "mod": "acc-issues" }
+            },
+            {
+              "id": "files",
+              "type": "block",
+              "content": { "mod": "acc-files", "props": { "bare": true } }
+            },
+            {
+              "id": "changes",
+              "type": "block",
+              "content": { "mod": "acc-changes", "props": { "bare": true } }
+            },
+            {
+              "id": "log",
+              "type": "block",
+              "content": { "mod": "acc-log" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

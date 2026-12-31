@@ -1,0 +1,12 @@
+# Local volatile state & secrets
+data/
+*.lock
+*.sock
+*.bak
+*.log
+.env
+herdr-app/issues.json
+herdr-app/orchestration.json
+herdr-app/mods/*/gpui-kit.d.ts
+herdr-app/mods/*/herdr.d.ts
+herdr-app/mods/*/jsconfig.json
