@@ -1,5 +1,5 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import {
   agents,
   appHome,
@@ -145,7 +145,8 @@ export default class AccTasks extends View {
     this.selectedProject = null;
     this.taskRole = "developer";
     this.taskIdInput = InputState.new({ placeholder: "Task ID (cth: DA-001)" });
-    this.taskPromptInput = InputState.new({ placeholder: "Instruksi & acceptance criteria…" });
+    this.taskPromptInput = TextareaState.new({ placeholder: "Instruksi & acceptance criteria…", rows: 4 });
+    this.taskPromptInput.set_auto_grow(3, 8);
 
     if (checking()) return;
 
@@ -479,14 +480,13 @@ export default class AccTasks extends View {
                   )
                   .child(
                     div()
-                      .h(30)
+                      .w_full()
                       .px(9)
-                      .flex()
-                      .items_center()
+                      .py(6)
                       .bg(c.bg)
                       .border_1()
                       .border_color(c.borderStrong)
-                      .child(Input.new(this.taskPromptInput).h_full().text_size(11.5).text_color(c.fg))
+                      .child(Textarea.new(this.taskPromptInput).w_full().text_size(11.5).text_color(c.fg))
                   )
                   .child(
                     h_flex()
