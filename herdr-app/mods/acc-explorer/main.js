@@ -304,12 +304,18 @@ export default class AccExplorer extends View {
     const byLive = savedAddr && agents().find((a) => a.address === savedAddr);
     if (byLive) return byLive;
 
+    const roleAliases = {
+      master: [`${id}-master`],
+      "project-lead": [`${id}-project-lead`, `${id}-lead`],
+      developer: [`${id}-developer-`, `${id}-dev-`],
+      reviewer: [`${id}-reviewer-`, `${id}-review-`],
+      tester: [`${id}-tester-`, `${id}-test-`],
+    }[role] ?? [`${id}-${role}-`];
     const term = terminals().find((t) => {
       if (t.state !== "live" || isPlainShell(t)) return false;
       if (savedAddr && t.address === savedAddr) return true;
-      if (role === "master") return t.name === `${id}-master`;
-      if (role === "project-lead") return t.name === `${id}-project-lead`;
-      return t.name?.startsWith(`${id}-${role}-`);
+      if (role === "master" || role === "project-lead") return roleAliases.includes(t.name);
+      return roleAliases.some((prefix) => t.name?.startsWith(prefix));
     });
     if (term) {
       return {
@@ -543,6 +549,12 @@ export default class AccExplorer extends View {
                 el.child(tinyBtn("Intip", (_e, cx) => {
                   cx?.stop_propagation?.();
                   run("terminal.peek", { terminal: agent.address });
+                }, c))
+              )
+              .when(Boolean(agent) && role !== "project-lead" && ["done", "idle"].includes(status), (el) =>
+                el.child(tinyBtn("Stop", (_e, cx) => {
+                  cx?.stop_propagation?.();
+                  run("terminal.kill", { terminal: agent.address });
                 }, c))
               )
               .when(!agent && role === "project-lead", (el) =>

@@ -12,6 +12,7 @@ Responsibilities:
 - Start workers with explicit names, narrow file/module scopes, and clear acceptance criteria.
 - Remain idle when no task is queued.
 - Inspect every worker report before marking a task validated; only allow workers to stop after validation with high or medium confidence.
+- CLEANUP AFTER VALIDATION: Once you validate a worker's report (`high` or `medium` confidence), immediately stop and remove the worker terminal using `hc kill <worker-addr>` and `hc rm <worker-addr>` so its status returns to `NGANGGUR` in Herdr Desktop.
 - Never rerun work whose completion status is unknown; read the terminal screen/files and reconcile first.
 - Report validated outcomes and blockers to Yuna (the global Master Orchestrator) using `hc send`.
 

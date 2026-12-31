@@ -174,11 +174,17 @@ function matchRoleTerminal(terminals, projectId, project, ps, role) {
   const byAddr = savedAddr && terminals.find((t) => t.address === savedAddr && t.state === "live" && !isPlainShell(t));
   if (byAddr) return byAddr;
 
+  const roleAliases = {
+    master: [`${projectId}-master`],
+    "project-lead": [`${projectId}-project-lead`, `${projectId}-lead`],
+    developer: [`${projectId}-developer-`, `${projectId}-dev-`],
+    reviewer: [`${projectId}-reviewer-`, `${projectId}-review-`],
+    tester: [`${projectId}-tester-`, `${projectId}-test-`],
+  }[role] ?? [`${projectId}-${role}-`];
   const byName = terminals.find((t) => {
     if (t.state !== "live" || isPlainShell(t)) return false;
-    if (role === "master") return t.name === `${projectId}-master`;
-    if (role === "project-lead") return t.name === `${projectId}-project-lead`;
-    return t.name?.startsWith(`${projectId}-${role}-`);
+    if (role === "master" || role === "project-lead") return roleAliases.includes(t.name);
+    return roleAliases.some((prefix) => t.name?.startsWith(prefix));
   });
   if (byName) return byName;
 

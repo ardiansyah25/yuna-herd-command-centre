@@ -265,7 +265,7 @@ export function buildRolePrompt(role, project = null, task = null, roleMeta = nu
       "When helpful, use installed Superpowers skills (brainstorming, writing-plans, executing-plans, systematic-debugging, test-driven-development, verification-before-completion, requesting-code-review, dispatching-parallel-agents) and harness-creator (for AGENTS.md, verification gates, state tracking, and session handoff).",
       "MANDATORY: Spawn Developer, Reviewer, and Tester workers via Herdr Core using `hc run --bg --parent $HC_TERMINAL_ID --name <project-id>-<role>-<task-id> --cwd <project-folder> -- agy -i \"<task>\"`.",
       "Do NOT use internal subagent tools (like invoke_subagent), otherwise Herdr Desktop cannot see or monitor the workers.",
-      "Validate worker reports before allowing workers to stop.",
+      "Validate worker reports before allowing workers to stop. Once validated (high/medium confidence), immediately stop and remove the worker with `hc kill <addr>` and `hc rm <addr>` so it returns to NGANGGUR in Herdr Desktop.",
       "Never rerun work with unknown completion.",
       "Report outcomes and blockers to Yuna (the global Master Orchestrator) with hc send."
     );
